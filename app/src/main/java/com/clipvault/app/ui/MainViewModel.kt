@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.clipvault.app.BuildConfig
 import com.clipvault.app.ClipVaultApp
 import com.clipvault.app.data.DownloadEntity
 import com.clipvault.app.domain.AppSettings
@@ -19,10 +20,14 @@ import com.clipvault.app.domain.PlaylistPreview
 import com.clipvault.app.domain.QuickShareMode
 import com.clipvault.app.domain.ThemeMode
 import com.clipvault.app.domain.UpdateChannelPref
+import com.clipvault.app.engine.AppReleaseInfo
+import com.clipvault.app.engine.AppUpdateManager
 import com.clipvault.app.engine.MediaStoreExporter
 import com.clipvault.app.engine.YoutubeDlEngine
 import com.clipvault.app.service.DownloadEvent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import java.io.File
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -91,6 +96,24 @@ data class EngineUpdateUiState(
     val currentVersion: String = ""
 )
 
+data class AppUpdateUiState(
+    val isChecking: Boolean = false,
+    val availableRelease: AppReleaseInfo? = null,
+    val bannerDismissed: Boolean = false,
+    val showDialog: Boolean = false,
+    val isDownloading: Boolean = false,
+    val downloadPercent: Float = 0f,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val downloadedApkPath: String? = null,
+    val needsInstallPermission: Boolean = false,
+    val statusMessage: String? = null,
+    val errorMessage: String? = null
+) {
+    val showBanner: Boolean
+        get() = availableRelease != null && !bannerDismissed
+}
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as ClipVaultApp
     private val dao = app.database.downloadDao()
@@ -102,6 +125,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _engineState = MutableStateFlow(EngineUpdateUiState())
     val engineState: StateFlow<EngineUpdateUiState> = _engineState.asStateFlow()
+
+    private val _appUpdateState = MutableStateFlow(AppUpdateUiState())
+    val appUpdateState: StateFlow<AppUpdateUiState> = _appUpdateState.asStateFlow()
 
     private val _historyQuery = MutableStateFlow("")
     val historyQuery: StateFlow<String> = _historyQuery.asStateFlow()
@@ -151,11 +177,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var playlistJob: Job? = null
     private var previewProcessId: String? = null
     private var playlistProcessId: String? = null
+    private var appUpdateDownloadJob: Job? = null
 
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            AppUpdateManager.cleanupOldCachedApks(app)
+        }
         viewModelScope.launch {
             val ver = YoutubeDlEngine.getVersion(app)
             _engineState.update { it.copy(currentVersion = ver) }
+        }
+        viewModelScope.launch {
+            maybeAutoCheckAppUpdate()
         }
         viewModelScope.launch {
             settingsRepo.settingsFlow.collect { s ->
@@ -299,11 +332,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 QuickShareMode.AUTO_MP3 -> DownloadFormat.MP3
             }
 
-            val canAutoDownload = targetFormat != null &&
+            if (targetFormat != null &&
                 !parsed.isPurePlaylist &&
                 !(targetFormat == DownloadFormat.MP4 && (parsed.isTikTokPhoto || parsed.isAudioOnly))
-
-            if (canAutoDownload && targetFormat != null) {
+            ) {
                 val existing = queueManager.findDuplicate(parsed.canonicalKey, targetFormat)
                 val stillValid = existing != null && (
                     existing.statusEnum.isActive ||
@@ -311,7 +343,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             MediaStoreExporter.exists(app, existing.contentUri, existing.legacyFilePath)
                         }
                     )
-                if (stillValid && existing != null) {
+                if (existing != null && stillValid) {
                     applyParsedLink(parsed, rawText = parsed.rawUrl, fromClipboard = fromClipboard)
                     _linkState.update {
                         it.copy(
@@ -845,8 +877,200 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setAutoCheckAppUpdates(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setAutoCheckAppUpdates(enabled) }
+    }
+
+    private suspend fun maybeAutoCheckAppUpdate() {
+        val current = settingsRepo.current()
+        if (!current.autoCheckAppUpdates) return
+        val now = System.currentTimeMillis()
+        val dayMs = 24L * 60L * 60L * 1000L
+        if (now - current.lastAppUpdateCheckMs < dayMs) return
+        runCatching {
+            val release = AppUpdateManager.checkForUpdate(BuildConfig.VERSION_NAME)
+            settingsRepo.recordAppUpdateCheck(now)
+            if (release != null && !release.tagName.equals(current.skippedAppVersion, ignoreCase = true)) {
+                val cached = AppUpdateManager.findCachedApk(app, release)
+                _appUpdateState.update {
+                    it.copy(
+                        availableRelease = release,
+                        bannerDismissed = false,
+                        downloadedApkPath = cached?.absolutePath,
+                        downloadPercent = if (cached != null) 100f else 0f
+                    )
+                }
+            }
+        }
+    }
+
+    fun checkForAppUpdateNow() {
+        if (_appUpdateState.value.isChecking) return
+        viewModelScope.launch {
+            _appUpdateState.update {
+                it.copy(
+                    isChecking = true,
+                    statusMessage = "Buscando nueva versión en GitHub…",
+                    errorMessage = null
+                )
+            }
+            val result = runCatching {
+                AppUpdateManager.checkForUpdate(BuildConfig.VERSION_NAME)
+            }
+            result.onSuccess { release ->
+                settingsRepo.recordAppUpdateCheck(System.currentTimeMillis())
+                if (release != null) {
+                    val cached = AppUpdateManager.findCachedApk(app, release)
+                    _appUpdateState.update {
+                        it.copy(
+                            isChecking = false,
+                            availableRelease = release,
+                            bannerDismissed = false,
+                            showDialog = true,
+                            downloadedApkPath = cached?.absolutePath,
+                            downloadPercent = if (cached != null) 100f else 0f,
+                            statusMessage = "Disponible: ${release.versionDisplay}",
+                            errorMessage = null
+                        )
+                    }
+                } else {
+                    val msg = "Ya tienes la última versión (v${BuildConfig.VERSION_NAME})."
+                    _appUpdateState.update {
+                        it.copy(
+                            isChecking = false,
+                            availableRelease = null,
+                            showDialog = false,
+                            statusMessage = msg,
+                            errorMessage = null
+                        )
+                    }
+                    _snackbarMessages.tryEmit(msg)
+                }
+            }.onFailure { err ->
+                val detail = err.message?.take(120)?.takeIf { it.isNotBlank() } ?: "sin conexión"
+                val msg = "No se pudo revisar GitHub: $detail"
+                _appUpdateState.update {
+                    it.copy(isChecking = false, statusMessage = msg)
+                }
+                _snackbarMessages.tryEmit(msg)
+            }
+        }
+    }
+
+    fun openAppUpdateDialog() {
+        val state = _appUpdateState.value
+        if (state.availableRelease == null) return
+        val hasPerm = AppUpdateManager.canRequestPackageInstalls(app)
+        _appUpdateState.update {
+            it.copy(
+                showDialog = true,
+                errorMessage = null,
+                needsInstallPermission = it.needsInstallPermission && !hasPerm
+            )
+        }
+    }
+
+    fun closeAppUpdateDialog() {
+        _appUpdateState.update { it.copy(showDialog = false) }
+    }
+
+    fun dismissAppUpdateBanner() {
+        _appUpdateState.update { it.copy(bannerDismissed = true) }
+    }
+
+    fun skipAvailableAppUpdate() {
+        val tag = _appUpdateState.value.availableRelease?.tagName ?: return
+        cancelAppUpdateDownload()
+        viewModelScope.launch {
+            settingsRepo.setSkippedAppVersion(tag)
+            _appUpdateState.update {
+                it.copy(showDialog = false, bannerDismissed = true)
+            }
+            _snackbarMessages.tryEmit("Versión $tag omitida. Puedes instalarla desde Ajustes.")
+        }
+    }
+
+    fun startAppUpdateDownloadAndInstall(onReadyToInstall: (File) -> Unit) {
+        val release = _appUpdateState.value.availableRelease ?: return
+        if (_appUpdateState.value.isDownloading) return
+
+        val existingPath = _appUpdateState.value.downloadedApkPath
+        if (!existingPath.isNullOrBlank()) {
+            val file = File(existingPath)
+            if (file.isFile && (release.apkSizeBytes <= 0L || file.length() == release.apkSizeBytes)) {
+                onReadyToInstall(file)
+                return
+            }
+        }
+
+        appUpdateDownloadJob = viewModelScope.launch {
+            _appUpdateState.update {
+                it.copy(
+                    isDownloading = true,
+                    downloadPercent = 0f,
+                    downloadedBytes = 0L,
+                    totalBytes = release.apkSizeBytes,
+                    errorMessage = null,
+                    needsInstallPermission = false
+                )
+            }
+            try {
+                val apkFile = AppUpdateManager.downloadApk(app, release) { progress ->
+                    _appUpdateState.update {
+                        it.copy(
+                            downloadPercent = progress.percent,
+                            downloadedBytes = progress.downloadedBytes,
+                            totalBytes = progress.totalBytes
+                        )
+                    }
+                }
+                _appUpdateState.update {
+                    it.copy(
+                        isDownloading = false,
+                        downloadPercent = 100f,
+                        downloadedApkPath = apkFile.absolutePath,
+                        errorMessage = null
+                    )
+                }
+                onReadyToInstall(apkFile)
+            } catch (_: CancellationException) {
+                _appUpdateState.update {
+                    it.copy(
+                        isDownloading = false,
+                        downloadPercent = 0f,
+                        downloadedBytes = 0L
+                    )
+                }
+            } catch (t: Throwable) {
+                val msg = t.message?.take(160)?.takeIf { it.isNotBlank() } ?: "Error al descargar el APK."
+                _appUpdateState.update {
+                    it.copy(isDownloading = false, errorMessage = msg)
+                }
+            }
+        }
+    }
+
+    fun cancelAppUpdateDownload() {
+        appUpdateDownloadJob?.cancel()
+        appUpdateDownloadJob = null
+        _appUpdateState.update {
+            it.copy(isDownloading = false, downloadPercent = 0f, downloadedBytes = 0L)
+        }
+    }
+
+    fun setNeedsInstallPermission(needs: Boolean) {
+        _appUpdateState.update { it.copy(needsInstallPermission = needs) }
+    }
+
+    fun refreshInstallPermissionState() {
+        if (_appUpdateState.value.needsInstallPermission && AppUpdateManager.canRequestPackageInstalls(app)) {
+            _appUpdateState.update { it.copy(needsInstallPermission = false) }
+        }
+    }
+
     override fun onCleared() {
         cancelPreviewFetch()
+        cancelAppUpdateDownload()
         playlistProcessId?.let { YoutubeDlEngine.cancelProcess(it) }
         playlistJob?.cancel()
         super.onCleared()

@@ -15,12 +15,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -31,6 +36,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -51,10 +57,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.clipvault.app.BuildConfig
 import com.clipvault.app.data.DownloadEntity
 import com.clipvault.app.domain.DownloadFormat
 import com.clipvault.app.domain.FilenameUtils
 import com.clipvault.app.domain.VideoFormatOption
+import com.clipvault.app.ui.AppUpdateUiState
 import com.clipvault.app.ui.PendingDuplicate
 import com.clipvault.app.ui.PendingPlaylistChoice
 import com.clipvault.app.ui.PlaylistSheetState
@@ -139,8 +147,8 @@ fun QualityPickerSheet(
             val overrideValue = if (compatChecked == defaultCompatibleH264) null else compatChecked
 
             QualityOptionRow(
-                title = if (compatChecked) "Máxima compatible (H.264)" else "Máxima disponible (hasta 4K)",
-                subtitle = if (compatChecked) "Remux rápido AVC + AAC" else "Sin recodificar video (VP9/AV1 + AAC)",
+                title = if (compatChecked) "Mejor calidad compatible (H.264)" else "Mejor calidad disponible",
+                subtitle = if (compatChecked) "Remux rápido AVC + AAC (tope 1080p)" else "Elige automáticamente la resolución más alta del video sin recodificar",
                 selected = selectedMaxHeight == null,
                 onClick = { onSelect(null, overrideValue) }
             )
@@ -558,6 +566,188 @@ fun DeleteHistoryDialog(
         confirmButton = {},
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Cancelar") }
+        }
+    )
+}
+
+@Composable
+fun AppUpdateDialog(
+    state: AppUpdateUiState,
+    onDownloadOrInstall: () -> Unit,
+    onCancelDownload: () -> Unit,
+    onOpenInstallSettings: () -> Unit,
+    onOpenGitHub: (String) -> Unit,
+    onSkipVersion: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val release = state.availableRelease ?: return
+    val isReady = !state.downloadedApkPath.isNullOrBlank() && !state.isDownloading
+    val sizeLabel = FilenameUtils.formatBytes(release.apkSizeBytes)
+
+    AlertDialog(
+        onDismissRequest = { if (!state.isDownloading) onDismiss() },
+        icon = {
+            Icon(
+                imageVector = Icons.Rounded.SystemUpdate,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(30.dp)
+            )
+        },
+        title = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("Nueva versión ${release.versionDisplay}")
+                val sub = listOfNotNull(
+                    "Actual: v${BuildConfig.VERSION_NAME}",
+                    sizeLabel.takeIf { it.isNotBlank() }
+                ).joinToString(" · ")
+                Text(
+                    text = sub,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (release.expectedSha256 != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.VerifiedUser,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "Verificación SHA-256 automática",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary
+                        )
+                    }
+                }
+
+                if (release.releaseNotes.isNotBlank()) {
+                    val cleanNotes = remember(release.releaseNotes) {
+                        release.releaseNotes
+                            .replace("### ", "")
+                            .replace("## ", "")
+                            .replace("**", "")
+                            .trim()
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 200.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Text(
+                            text = cleanNotes,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (state.isDownloading) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (state.totalBytes > 0L) {
+                            LinearProgressIndicator(
+                                progress = { (state.downloadPercent / 100f).coerceIn(0f, 1f) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                            )
+                            val dl = FilenameUtils.formatBytes(state.downloadedBytes)
+                            val tot = FilenameUtils.formatBytes(state.totalBytes)
+                            Text(
+                                text = "Descargando APK… ${state.downloadPercent.toInt()} % ($dl / $tot)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                            )
+                            Text(
+                                text = "Descargando APK…",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+
+                if (state.needsInstallPermission) {
+                    Text(
+                        text = "Android necesita permiso para que ClipVault instale actualizaciones. Activa \"Permitir desde esta fuente\" y vuelve para tocar Instalar ahora.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    OutlinedButton(
+                        onClick = onOpenInstallSettings,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Text("Abrir permiso de instalación")
+                    }
+                }
+
+                if (!state.errorMessage.isNullOrBlank()) {
+                    Text(
+                        text = state.errorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                if (!state.isDownloading) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        TextButton(onClick = onSkipVersion) {
+                            Text("Omitir versión", style = MaterialTheme.typography.labelMedium)
+                        }
+                        TextButton(onClick = { onOpenGitHub(release.htmlUrl) }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("GitHub", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (state.isDownloading) {
+                OutlinedButton(onClick = onCancelDownload) {
+                    Text("Cancelar")
+                }
+            } else {
+                Button(onClick = onDownloadOrInstall) {
+                    Text(if (isReady) "Instalar ahora" else "Descargar e instalar")
+                }
+            }
+        },
+        dismissButton = {
+            if (!state.isDownloading) {
+                TextButton(onClick = onDismiss) {
+                    Text("Más tarde")
+                }
+            }
         }
     )
 }

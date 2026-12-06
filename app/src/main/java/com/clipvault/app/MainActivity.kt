@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
         // Android 10+ allows clipboard reads only once the window actually gains focus.
         if (hasFocus) {
             viewModel.checkClipboardOnFocus()
+            viewModel.refreshInstallPermissionState()
         }
     }
 

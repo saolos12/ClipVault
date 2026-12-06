@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -30,6 +31,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,6 +47,7 @@ import com.clipvault.app.domain.FilenameTemplate
 import com.clipvault.app.domain.QuickShareMode
 import com.clipvault.app.domain.ThemeMode
 import com.clipvault.app.domain.UpdateChannelPref
+import com.clipvault.app.ui.AppUpdateUiState
 import com.clipvault.app.ui.EngineUpdateUiState
 import com.clipvault.app.ui.components.SubtlePill
 
@@ -53,6 +56,7 @@ import com.clipvault.app.ui.components.SubtlePill
 fun SettingsScreen(
     settings: AppSettings,
     engineState: EngineUpdateUiState,
+    appUpdateState: AppUpdateUiState,
     onCompatibleH264Change: (Boolean) -> Unit,
     onTiktokNoWatermarkChange: (Boolean) -> Unit,
     onAudioModeChange: (AudioQualityMode) -> Unit,
@@ -66,6 +70,8 @@ fun SettingsScreen(
     onUpdateChannelChange: (UpdateChannelPref) -> Unit,
     onAutoUpdateChange: (Boolean) -> Unit,
     onUpdateEngineNow: () -> Unit,
+    onAutoCheckAppUpdatesChange: (Boolean) -> Unit,
+    onCheckAppUpdateNow: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -93,7 +99,7 @@ fun SettingsScreen(
                 HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
                 SettingsSwitchRow(
                     title = "Modo compatible (H.264 máx. 1080p)",
-                    subtitle = "Activado mejora compatibilidad con WhatsApp, CapCut y TVs. Desactivado baja máxima resolución real hasta 4K sin recodificar (VP9/AV1 + AAC).",
+                    subtitle = "Activado mejora compatibilidad con WhatsApp, CapCut y TVs. Desactivado elige automáticamente la mejor resolución disponible de cada video (720p, 1080p, 2K, 4K…) sin recodificar.",
                     checked = settings.compatibleH264,
                     onCheckedChange = onCompatibleH264Change
                 )
@@ -219,7 +225,7 @@ fun SettingsScreen(
             SettingsSection(title = "Red y cola") {
                 SettingsSwitchRow(
                     title = "Solo Wi-Fi",
-                    subtitle = "Detiene descargas si estás usando datos móviles para evitar gastar tu plan con videos 4K.",
+                    subtitle = "Detiene descargas si estás usando datos móviles para evitar gastar tu plan con videos pesados.",
                     checked = settings.wifiOnly,
                     onCheckedChange = onWifiOnlyChange
                 )
@@ -353,6 +359,87 @@ fun SettingsScreen(
                             label = { Text(mode.label) }
                         )
                     }
+                }
+            }
+        }
+
+        // App updates (GitHub Releases)
+        item {
+            SettingsSection(title = "Actualización de la app") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "ClipVault v${BuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = appUpdateState.availableRelease?.let {
+                                "Nueva versión disponible: ${it.versionDisplay}"
+                            } ?: "GitHub Releases · saolos12/ClipVault",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (appUpdateState.availableRelease != null) {
+                                MaterialTheme.colorScheme.tertiary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                    if (appUpdateState.availableRelease != null) {
+                        SubtlePill(
+                            text = appUpdateState.availableRelease.versionDisplay,
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                SettingsSwitchRow(
+                    title = "Buscar actualizaciones automáticamente",
+                    subtitle = "Revisa silenciosamente máx. 1 vez al día si hay un nuevo APK en GitHub.",
+                    checked = settings.autoCheckAppUpdates,
+                    onCheckedChange = onAutoCheckAppUpdatesChange
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = onCheckAppUpdateNow,
+                    enabled = !appUpdateState.isChecking,
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    if (appUpdateState.isChecking) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text("Buscando…")
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (appUpdateState.availableRelease != null) {
+                                "Ver actualización ${appUpdateState.availableRelease.versionDisplay}"
+                            } else {
+                                "Buscar actualización de la app"
+                            }
+                        )
+                    }
+                }
+                if (!appUpdateState.statusMessage.isNullOrBlank()) {
+                    Text(
+                        text = appUpdateState.statusMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
                 }
             }
         }

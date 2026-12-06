@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.Wifi
@@ -65,6 +66,7 @@ import com.clipvault.app.domain.AppSettings
 import com.clipvault.app.domain.DownloadFormat
 import com.clipvault.app.domain.DownloadStatus
 import com.clipvault.app.domain.FilenameUtils
+import com.clipvault.app.ui.AppUpdateUiState
 import com.clipvault.app.ui.LinkUiState
 import com.clipvault.app.ui.components.ClipboardDetectedBanner
 import com.clipvault.app.ui.components.FormatPill
@@ -75,8 +77,11 @@ import com.clipvault.app.ui.theme.ClipVaultColors
 @Composable
 fun DownloadScreen(
     linkState: LinkUiState,
+    appUpdateState: AppUpdateUiState,
     settings: AppSettings,
     queueItems: List<DownloadEntity>,
+    onOpenAppUpdate: () -> Unit,
+    onDismissAppUpdateBanner: () -> Unit,
     onInputChange: (String) -> Unit,
     onPasteClick: () -> Unit,
     onClearInput: () -> Unit,
@@ -172,10 +177,72 @@ fun DownloadScreen(
                         }
                     }
                     SubtlePill(
-                        text = if (settings.compatibleH264) "H.264" else "4K",
+                        text = if (settings.compatibleH264) "H.264" else "Máx",
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         contentColor = MaterialTheme.colorScheme.primary
                     )
+                }
+            }
+        }
+
+        // App update banner (GitHub Releases)
+        item(key = "app_update_banner") {
+            AnimatedVisibility(visible = appUpdateState.showBanner) {
+                appUpdateState.availableRelease?.let { release ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)
+                        ),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.4f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SystemUpdate,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Actualización ${release.versionDisplay} disponible",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                val sz = FilenameUtils.formatBytes(release.apkSizeBytes)
+                                Text(
+                                    text = if (sz.isNotBlank()) "GitHub Releases · $sz" else "Disponible en GitHub Releases",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Button(
+                                onClick = onOpenAppUpdate,
+                                shape = RoundedCornerShape(10.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier.height(32.dp)
+                            ) {
+                                Text("Actualizar", style = MaterialTheme.typography.labelSmall)
+                            }
+                            IconButton(
+                                onClick = onDismissAppUpdateBanner,
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Cerrar aviso",
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

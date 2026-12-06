@@ -13,7 +13,7 @@ Aplicación Android nativa (Kotlin + Jetpack Compose + Material 3) 100 % on-devi
   - **Mosaico en Ajustes Rápidos** (barra de notificaciones) para bajar el último link copiado desde cualquier pantalla.
   - **Modo descarga rápida (1 toque):** configurable en Ajustes (`Preguntar cada vez`, `Directo en MP4`, `Directo en MP3`).
 - **Tarjeta híbrida rápida:** botones `MP4` y `MP3` activos al instante mientras miniatura, título y resoluciones cargan en segundo plano, con selector de calidad opcional.
-- **Video MP4:** máxima resolución real hasta 4K sin recodificar video (`VP9`/`AV1` + audio `AAC` remuxeado a `.mp4`). Toggle en Ajustes para **Modo compatible (H.264 máx. 1080p)**.
+- **Video MP4:** elige automáticamente la **mejor calidad disponible** de cada video (720p, 1080p, 2K, 4K…) sin recodificar (`VP9`/`AV1` + audio `AAC` remuxeado a `.mp4`). Toggle en Ajustes para **Modo compatible (H.264 máx. 1080p)**.
 - **TikTok sin marca de agua:** interruptor en Ajustes y chip inline en la tarjeta (activado por defecto). Excluye streams `download`/`watermarked` priorizando `play_addr` limpio con fallback seguro. Carruseles `/photo/` permiten audio MP3 y avisan en MP4.
 - **Audio MP3:** `320 kbps` por defecto con metadatos ID3 y **carátula cuadrada 1:1** (recorte centrado para miniaturas 16:9 / 9:16, con doble fallback automático). También soporta `MP3 VBR V0` y audio original sin recodificar (`M4A`/`Opus`).
 - **Plantillas de nombre:** `Título`, `Autor - Título` (sin duplicar autor si ya está en el título), `Título - Autor` y `[Plataforma] Título`.
@@ -22,6 +22,7 @@ Aplicación Android nativa (Kotlin + Jetpack Compose + Material 3) 100 % on-devi
 - **Almacenamiento vía MediaStore:** `Movies/ClipVault` (MP4) y `Music/ClipVault` (MP3), visibles en Galería y reproductor de música sin permiso `MANAGE_EXTERNAL_STORAGE`. Nombres saneados con deduplicación (`Titulo (1).mp4`) y `--no-mtime`.
 - **Historial (Room):** búsqueda, filtros `Todo / MP4 / MP3`, aviso de duplicados, abrir con app del sistema, compartir y borrar (solo registro o también archivo).
 - **Motor actualizable:** `io.github.junkfood02.youtubedl-android:0.18.1` (QuickJS + alineación 16 KB). Auto-check silencioso máx. 1 vez cada 24 h en Wi-Fi, canal `Stable` / `Nightly`, botón manual y **Actualizar motor y reintentar** en fallos.
+- **Auto-actualizador de la app (GitHub Releases):** revisa silenciosamente máx. 1 vez cada 24 h si existe un APK nuevo, descarga por HTTPS con barra de progreso, verifica **SHA-256** automático y abre el instalador nativo de Android (también disponible manualmente en Ajustes).
 
 ## Compilación local
 
@@ -46,7 +47,7 @@ APK generado en `app/build/outputs/apk/release/app-release.apk` (`arm64-v8a`, `m
 - Descarga el APK firmado desde **Releases** en GitHub e instálalo en Android habilitando *Instalar apps desconocidas*.
 - O por USB con ADB:
   ```bash
-  adb install -r ClipVault-1.1.0-arm64.apk
+  adb install -r ClipVault-1.2.0-arm64.apk
   ```
 - Para activar el **mosaico rápido**, baja la barra de notificaciones, toca el lápiz de editar mosaicos y arrastra **ClipVault**.
 

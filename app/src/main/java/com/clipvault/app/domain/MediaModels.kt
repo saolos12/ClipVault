@@ -150,7 +150,10 @@ data class AppSettings(
     val updateChannel: UpdateChannelPref = UpdateChannelPref.NIGHTLY,
     val autoUpdateEngine: Boolean = true,
     val lastEngineUpdateCheckMs: Long = 0L,
-    val lastYtDlpVersion: String = ""
+    val lastYtDlpVersion: String = "",
+    val autoCheckAppUpdates: Boolean = true,
+    val lastAppUpdateCheckMs: Long = 0L,
+    val skippedAppVersion: String = ""
 )
 
 data class FriendlyError(

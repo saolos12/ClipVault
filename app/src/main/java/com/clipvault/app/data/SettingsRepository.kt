@@ -38,6 +38,9 @@ class SettingsRepository(private val context: Context) {
         val AUTO_UPDATE_ENGINE = booleanPreferencesKey("auto_update_engine")
         val LAST_ENGINE_CHECK_MS = longPreferencesKey("last_engine_check_ms")
         val LAST_YTDLP_VERSION = stringPreferencesKey("last_ytdlp_version")
+        val AUTO_CHECK_APP_UPDATES = booleanPreferencesKey("auto_check_app_updates")
+        val LAST_APP_UPDATE_CHECK_MS = longPreferencesKey("last_app_update_check_ms")
+        val SKIPPED_APP_VERSION = stringPreferencesKey("skipped_app_version")
     }
 
     val settingsFlow: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
@@ -65,7 +68,10 @@ class SettingsRepository(private val context: Context) {
                 ?: UpdateChannelPref.NIGHTLY,
             autoUpdateEngine = prefs[Keys.AUTO_UPDATE_ENGINE] ?: true,
             lastEngineUpdateCheckMs = prefs[Keys.LAST_ENGINE_CHECK_MS] ?: 0L,
-            lastYtDlpVersion = prefs[Keys.LAST_YTDLP_VERSION] ?: ""
+            lastYtDlpVersion = prefs[Keys.LAST_YTDLP_VERSION] ?: "",
+            autoCheckAppUpdates = prefs[Keys.AUTO_CHECK_APP_UPDATES] ?: true,
+            lastAppUpdateCheckMs = prefs[Keys.LAST_APP_UPDATE_CHECK_MS] ?: 0L,
+            skippedAppVersion = prefs[Keys.SKIPPED_APP_VERSION] ?: ""
         )
     }
 
@@ -126,5 +132,17 @@ class SettingsRepository(private val context: Context) {
                 prefs[Keys.LAST_YTDLP_VERSION] = version
             }
         }
+    }
+
+    suspend fun setAutoCheckAppUpdates(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.AUTO_CHECK_APP_UPDATES] = enabled }
+    }
+
+    suspend fun recordAppUpdateCheck(timestampMs: Long) {
+        context.settingsDataStore.edit { it[Keys.LAST_APP_UPDATE_CHECK_MS] = timestampMs }
+    }
+
+    suspend fun setSkippedAppVersion(tag: String) {
+        context.settingsDataStore.edit { it[Keys.SKIPPED_APP_VERSION] = tag }
     }
 }

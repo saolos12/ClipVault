@@ -1,6 +1,10 @@
 package com.clipvault.app.ui
 
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
@@ -27,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clipvault.app.domain.DownloadFormat
+import com.clipvault.app.engine.AppUpdateManager
+import com.clipvault.app.ui.components.AppUpdateDialog
 import com.clipvault.app.ui.components.DeleteHistoryDialog
 import com.clipvault.app.ui.components.DuplicateWarningDialog
 import com.clipvault.app.ui.components.PlaylistChoiceDialog
@@ -54,6 +60,8 @@ fun ClipVaultRoot(viewModel: MainViewModel) {
     val historyFilter by viewModel.historyFilter.collectAsStateWithLifecycle()
     val deleteTarget by viewModel.deleteTarget.collectAsStateWithLifecycle()
     val engineState by viewModel.engineState.collectAsStateWithLifecycle()
+    val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
 
     var currentTab by rememberSaveable { mutableStateOf(MainTab.DOWNLOAD) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -106,8 +114,11 @@ fun ClipVaultRoot(viewModel: MainViewModel) {
             when (currentTab) {
                 MainTab.DOWNLOAD -> DownloadScreen(
                     linkState = linkState,
+                    appUpdateState = appUpdateState,
                     settings = settings,
                     queueItems = queueItems,
+                    onOpenAppUpdate = { viewModel.openAppUpdateDialog() },
+                    onDismissAppUpdateBanner = { viewModel.dismissAppUpdateBanner() },
                     onInputChange = { viewModel.onInputChanged(it) },
                     onPasteClick = { viewModel.pasteFromClipboard() },
                     onClearInput = { viewModel.clearInput(markDismissed = true) },
@@ -142,6 +153,7 @@ fun ClipVaultRoot(viewModel: MainViewModel) {
                 MainTab.SETTINGS -> SettingsScreen(
                     settings = settings,
                     engineState = engineState,
+                    appUpdateState = appUpdateState,
                     onCompatibleH264Change = { viewModel.setCompatibleH264(it) },
                     onTiktokNoWatermarkChange = { viewModel.setTiktokNoWatermark(it) },
                     onAudioModeChange = { viewModel.setAudioQualityMode(it) },
@@ -155,6 +167,14 @@ fun ClipVaultRoot(viewModel: MainViewModel) {
                     onUpdateChannelChange = { viewModel.setUpdateChannel(it) },
                     onAutoUpdateChange = { viewModel.setAutoUpdateEngine(it) },
                     onUpdateEngineNow = { viewModel.updateEngineNow() },
+                    onAutoCheckAppUpdatesChange = { viewModel.setAutoCheckAppUpdates(it) },
+                    onCheckAppUpdateNow = {
+                        if (appUpdateState.availableRelease != null) {
+                            viewModel.openAppUpdateDialog()
+                        } else {
+                            viewModel.checkForAppUpdateNow()
+                        }
+                    },
                     modifier = Modifier.padding(innerPadding)
                 )
             }
@@ -207,6 +227,46 @@ fun ClipVaultRoot(viewModel: MainViewModel) {
                 onDeleteHistoryOnly = { viewModel.confirmDeleteHistoryItem(alsoDeleteFile = false) },
                 onDeleteWithFile = { viewModel.confirmDeleteHistoryItem(alsoDeleteFile = true) },
                 onDismiss = { viewModel.cancelDeleteHistoryItem() }
+            )
+        }
+
+        if (appUpdateState.showDialog && appUpdateState.availableRelease != null) {
+            AppUpdateDialog(
+                state = appUpdateState,
+                onDownloadOrInstall = {
+                    viewModel.startAppUpdateDownloadAndInstall { apkFile ->
+                        if (AppUpdateManager.canRequestPackageInstalls(context)) {
+                            viewModel.setNeedsInstallPermission(false)
+                            runCatching {
+                                context.startActivity(AppUpdateManager.buildInstallApkIntent(context, apkFile))
+                            }.onFailure {
+                                Toast.makeText(
+                                    context,
+                                    "No se pudo abrir el instalador del sistema.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        } else {
+                            viewModel.setNeedsInstallPermission(true)
+                            runCatching {
+                                context.startActivity(AppUpdateManager.buildUnknownSourcesSettingsIntent(context))
+                            }
+                        }
+                    }
+                },
+                onCancelDownload = { viewModel.cancelAppUpdateDownload() },
+                onOpenInstallSettings = {
+                    runCatching {
+                        context.startActivity(AppUpdateManager.buildUnknownSourcesSettingsIntent(context))
+                    }
+                },
+                onOpenGitHub = { url ->
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    }
+                },
+                onSkipVersion = { viewModel.skipAvailableAppUpdate() },
+                onDismiss = { viewModel.closeAppUpdateDialog() }
             )
         }
     }
