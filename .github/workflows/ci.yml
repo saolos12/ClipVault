@@ -1,0 +1,64 @@
+name: Android CI
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Unit tests & Build check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure gradlew is executable
+        run: chmod +x ./gradlew
+
+      - name: Run unit tests (standard & selfupdate)
+        run: ./gradlew testStandardDebugUnitTest testSelfupdateDebugUnitTest --no-daemon --stacktrace
+
+      - name: Build release APK (standard, unsigned verification)
+        run: ./gradlew assembleStandardRelease --no-daemon
+
+      - name: Verify zero sensitive permissions in standard APK
+        run: |
+          AAPT2=$(find "${ANDROID_HOME}/build-tools" -name aapt2 | sort -V | tail -n 1)
+          APK=$(find app/build/outputs/apk/standard/release -name "*.apk" | head -n 1)
+          echo "Inspecting: $APK"
+          "$AAPT2" dump permissions "$APK" | tee permissions.txt
+          if grep -qE "REQUEST_INSTALL_PACKAGES|WAKE_LOCK|READ_SMS|RECEIVE_SMS|BIND_ACCESSIBILITY_SERVICE|MANAGE_EXTERNAL_STORAGE|ACCESS_FINE_LOCATION|READ_CONTACTS|CAMERA|RECORD_AUDIO" permissions.txt; then
+            echo "ERROR: Unexpected sensitive permission detected in standard APK!"
+            exit 1
+          fi
+          sha256sum "$APK" > CHECKSUM-unsigned.sha256
+          cat CHECKSUM-unsigned.sha256
+
+      - name: Upload test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: app/build/reports/tests/
+          if-no-files-found: ignore
