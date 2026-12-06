@@ -25,8 +25,8 @@ android {
         applicationId = "com.clipvault.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.3.0"
+        versionCode = 6
+        versionName = "1.3.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -37,6 +37,29 @@ android {
         ksp {
             arg("room.schemaLocation", "$projectDir/schemas")
         }
+    }
+
+    flavorDimensions += "updater"
+    productFlavors {
+        create("standard") {
+            dimension = "updater"
+            // Primary clean build: zero REQUEST_INSTALL_PACKAGES permission for fewer heuristic warnings.
+            // Still detects new GitHub Releases and opens the official HTTPS download in the browser.
+            buildConfigField("boolean", "ENABLE_IN_APP_INSTALLER", "false")
+            buildConfigField("String", "BUILD_VARIANT_LABEL", "\"standard\"")
+        }
+        create("selfupdate") {
+            dimension = "updater"
+            // Optional variant with direct in-app APK download + SHA-256 verify + system installer trigger.
+            buildConfigField("boolean", "ENABLE_IN_APP_INSTALLER", "true")
+            buildConfigField("String", "BUILD_VARIANT_LABEL", "\"selfupdate\"")
+        }
+    }
+
+    dependenciesInfo {
+        // Omit Google's opaque encrypted dependency metadata block for clean open-source builds.
+        includeInApk = false
+        includeInBundle = false
     }
 
     signingConfigs {

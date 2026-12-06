@@ -581,7 +581,8 @@ fun AppUpdateDialog(
     onDismiss: () -> Unit
 ) {
     val release = state.availableRelease ?: return
-    val isReady = !state.downloadedApkPath.isNullOrBlank() && !state.isDownloading
+    val supportsInAppInstall = BuildConfig.ENABLE_IN_APP_INSTALLER
+    val isReady = supportsInAppInstall && !state.downloadedApkPath.isNullOrBlank() && !state.isDownloading
     val sizeLabel = FilenameUtils.formatBytes(release.apkSizeBytes)
 
     AlertDialog(
@@ -736,9 +737,13 @@ fun AppUpdateDialog(
                 OutlinedButton(onClick = onCancelDownload) {
                     Text("Cancelar")
                 }
-            } else {
+            } else if (supportsInAppInstall) {
                 Button(onClick = onDownloadOrInstall) {
                     Text(if (isReady) "Instalar ahora" else "Descargar e instalar")
+                }
+            } else {
+                Button(onClick = { onOpenGitHub(release.apkDownloadUrl) }) {
+                    Text("Descargar APK")
                 }
             }
         },

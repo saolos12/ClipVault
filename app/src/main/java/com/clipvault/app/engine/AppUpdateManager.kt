@@ -239,9 +239,14 @@ object AppUpdateManager {
             }
         }
         if (apks.isEmpty()) return null
-        return apks.firstOrNull { it.optString("name").contains("arm64", ignoreCase = true) }
-            ?: apks.firstOrNull { it.optString("name").contains("universal", ignoreCase = true) }
-            ?: apks.first()
+        val wantSelfUpdate = BuildConfig.ENABLE_IN_APP_INSTALLER
+        val matchingFlavor = apks.filter {
+            val isSelf = it.optString("name").contains("selfupdate", ignoreCase = true)
+            if (wantSelfUpdate) isSelf else !isSelf
+        }.ifEmpty { apks }
+        return matchingFlavor.firstOrNull { it.optString("name").contains("arm64", ignoreCase = true) }
+            ?: matchingFlavor.firstOrNull { it.optString("name").contains("universal", ignoreCase = true) }
+            ?: matchingFlavor.first()
     }
 
     private fun openHttpsWithRedirects(startUrl: String): HttpURLConnection {

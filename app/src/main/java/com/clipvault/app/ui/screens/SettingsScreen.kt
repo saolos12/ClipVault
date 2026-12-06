@@ -535,7 +535,7 @@ fun SettingsScreen(
                 )
                 HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
                 Text(
-                    text = "ClipVault v${BuildConfig.VERSION_NAME} (arm64-v8a)",
+                    text = "ClipVault v${BuildConfig.VERSION_NAME} (${BuildConfig.BUILD_VARIANT_LABEL} · arm64-v8a)",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurface
                 )

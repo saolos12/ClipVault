@@ -1,6 +1,8 @@
 # ClipVault
 
-Aplicación Android nativa (Kotlin + Jetpack Compose + Material 3) 100 % on-device para descargar videos **MP4** y audios **MP3** en máxima calidad desde enlaces públicos, ejecutando `yt-dlp`, `ffmpeg` y `QuickJS` dentro del propio celular sin servidor externo.
+[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
+
+Aplicación Android nativa (Kotlin + Jetpack Compose + Material 3) 100 % on-device para descargar videos **MP4**, audios **MP3** y **portadas/fotos HD** desde enlaces públicos, ejecutando `yt-dlp`, `ffmpeg` y `QuickJS` dentro del propio celular sin servidor externo.
 
 ## Plataformas soportadas (12)
 - **Principales (auto-detección de portapapeles):** YouTube, YouTube Shorts, YouTube Music, playlists públicas de YouTube y TikTok (**sin marca de agua** por defecto).
@@ -32,7 +34,11 @@ Aplicación Android nativa (Kotlin + Jetpack Compose + Material 3) 100 % on-devi
 Requiere JDK 17 y Android SDK 35 (`local.properties` con `sdk.dir`).
 
 ```powershell
-.\gradlew.bat testDebugUnitTest assembleRelease --no-daemon
+# Variante recomendada (sin REQUEST_INSTALL_PACKAGES)
+.\gradlew.bat testStandardDebugUnitTest assembleStandardRelease --no-daemon
+
+# Variante opcional con instalador in-app
+.\gradlew.bat assembleSelfupdateRelease --no-daemon
 ```
 
 Para firmar `release`, crea `keystore/keystore.properties` (ignorado por Git):
@@ -44,13 +50,17 @@ keyAlias=clipvault
 keyPassword=...
 ```
 
-APK generado en `app/build/outputs/apk/release/app-release.apk` (`arm64-v8a`, `minSdk 26`, `targetSdk 35`).
+APKs generados en `app/build/outputs/apk/<flavor>/release/` (`arm64-v8a`, `minSdk 26`, `targetSdk 35`).
 
-## Instalación
-- Descarga el APK firmado desde **Releases** en GitHub e instálalo en Android habilitando *Instalar apps desconocidas*.
-- O por USB con ADB:
+## Instalación y confianza
+- Descarga **`ClipVault-X.Y.Z-arm64.apk`** (variante `standard`, recomendada, **sin** permiso `REQUEST_INSTALL_PACKAGES`) desde [Releases](https://github.com/saolos12/ClipVault/releases/latest) e instálalo habilitando *Instalar apps desconocidas*.
+- Si prefieres actualización con instalador integrado dentro de la app, descarga `ClipVault-X.Y.Z-arm64-selfupdate.apk` (misma firma; puedes cambiar entre ambas sin perder tu historial).
+- También compatible con **Obtainium** apuntando directo a `https://github.com/saolos12/ClipVault`.
+- **¿Por qué sale un aviso de Android / Play Protect?** Google Play no permite descargadores de YouTube, así que los APKs fuera de la tienda muestran un aviso genérico hasta que Google verifica la firma. Consulta [SECURITY.md](SECURITY.md) para ver la auditoría completa de permisos, CI público, `CHECKSUMS.sha256` y la huella oficial SHA-256 del certificado:
+  `53:ED:D2:E2:4F:27:88:82:C7:66:D0:70:59:FF:91:D4:23:20:2F:D1:85:24:F9:EC:E5:DC:52:CA:CC:D9:EB:B0`
+- Instalación por USB con ADB:
   ```bash
-  adb install -r ClipVault-1.3.0-arm64.apk
+  adb install -r ClipVault-1.3.1-arm64.apk
   ```
 - Para activar el **mosaico rápido**, baja la barra de notificaciones, toca el lápiz de editar mosaicos y arrastra **ClipVault**.
 
