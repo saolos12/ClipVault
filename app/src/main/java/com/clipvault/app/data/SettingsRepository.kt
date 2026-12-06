@@ -1,0 +1,100 @@
+package com.clipvault.app.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.clipvault.app.domain.AppSettings
+import com.clipvault.app.domain.AudioQualityMode
+import com.clipvault.app.domain.ThemeMode
+import com.clipvault.app.domain.UpdateChannelPref
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+
+private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "clipvault_settings")
+
+class SettingsRepository(private val context: Context) {
+
+    private object Keys {
+        val COMPATIBLE_H264 = booleanPreferencesKey("compatible_h264")
+        val TIKTOK_NO_WATERMARK = booleanPreferencesKey("tiktok_no_watermark")
+        val AUDIO_QUALITY = stringPreferencesKey("audio_quality")
+        val WIFI_ONLY = booleanPreferencesKey("wifi_only")
+        val MAX_CONCURRENT = intPreferencesKey("max_concurrent")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val UPDATE_CHANNEL = stringPreferencesKey("update_channel")
+        val AUTO_UPDATE_ENGINE = booleanPreferencesKey("auto_update_engine")
+        val LAST_ENGINE_CHECK_MS = longPreferencesKey("last_engine_check_ms")
+        val LAST_YTDLP_VERSION = stringPreferencesKey("last_ytdlp_version")
+    }
+
+    val settingsFlow: Flow<AppSettings> = context.settingsDataStore.data.map { prefs ->
+        AppSettings(
+            compatibleH264 = prefs[Keys.COMPATIBLE_H264] ?: false,
+            tiktokNoWatermark = prefs[Keys.TIKTOK_NO_WATERMARK] ?: true,
+            audioQualityMode = prefs[Keys.AUDIO_QUALITY]
+                ?.let { runCatching { AudioQualityMode.valueOf(it) }.getOrNull() }
+                ?: AudioQualityMode.MP3_320,
+            wifiOnly = prefs[Keys.WIFI_ONLY] ?: false,
+            maxConcurrent = (prefs[Keys.MAX_CONCURRENT] ?: 1).coerceIn(1, 3),
+            themeMode = prefs[Keys.THEME_MODE]
+                ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
+                ?: ThemeMode.DARK,
+            updateChannel = prefs[Keys.UPDATE_CHANNEL]
+                ?.let { runCatching { UpdateChannelPref.valueOf(it) }.getOrNull() }
+                ?: UpdateChannelPref.NIGHTLY,
+            autoUpdateEngine = prefs[Keys.AUTO_UPDATE_ENGINE] ?: true,
+            lastEngineUpdateCheckMs = prefs[Keys.LAST_ENGINE_CHECK_MS] ?: 0L,
+            lastYtDlpVersion = prefs[Keys.LAST_YTDLP_VERSION] ?: ""
+        )
+    }
+
+    suspend fun current(): AppSettings = settingsFlow.first()
+
+    suspend fun setCompatibleH264(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.COMPATIBLE_H264] = enabled }
+    }
+
+    suspend fun setTiktokNoWatermark(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.TIKTOK_NO_WATERMARK] = enabled }
+    }
+
+    suspend fun setAudioQualityMode(mode: AudioQualityMode) {
+        context.settingsDataStore.edit { it[Keys.AUDIO_QUALITY] = mode.name }
+    }
+
+    suspend fun setWifiOnly(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.WIFI_ONLY] = enabled }
+    }
+
+    suspend fun setMaxConcurrent(count: Int) {
+        context.settingsDataStore.edit { it[Keys.MAX_CONCURRENT] = count.coerceIn(1, 3) }
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.settingsDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setUpdateChannel(channel: UpdateChannelPref) {
+        context.settingsDataStore.edit { it[Keys.UPDATE_CHANNEL] = channel.name }
+    }
+
+    suspend fun setAutoUpdateEngine(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.AUTO_UPDATE_ENGINE] = enabled }
+    }
+
+    suspend fun recordEngineCheck(timestampMs: Long, version: String?) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[Keys.LAST_ENGINE_CHECK_MS] = timestampMs
+            if (!version.isNullOrBlank()) {
+                prefs[Keys.LAST_YTDLP_VERSION] = version
+            }
+        }
+    }
+}

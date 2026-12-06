@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ClipVault</string>
+    <string name="share_activity_label">Descargar con ClipVault</string>
+    <string name="channel_progress_name">Descargas en curso</string>
+    <string name="channel_progress_desc">Muestra el progreso, velocidad y botón de cancelar de las descargas activas.</string>
+    <string name="channel_done_name">Descargas completadas</string>
+    <string name="channel_done_desc">Avisa cuando un archivo MP4 o MP3 terminó de guardarse o falló.</string>
+</resources>

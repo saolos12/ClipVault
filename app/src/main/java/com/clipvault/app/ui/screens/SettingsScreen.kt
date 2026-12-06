@@ -1,0 +1,379 @@
+package com.clipvault.app.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.SystemUpdateAlt
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.clipvault.app.BuildConfig
+import com.clipvault.app.domain.AppSettings
+import com.clipvault.app.domain.AudioQualityMode
+import com.clipvault.app.domain.ThemeMode
+import com.clipvault.app.domain.UpdateChannelPref
+import com.clipvault.app.ui.EngineUpdateUiState
+import com.clipvault.app.ui.components.SubtlePill
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(
+    settings: AppSettings,
+    engineState: EngineUpdateUiState,
+    onCompatibleH264Change: (Boolean) -> Unit,
+    onTiktokNoWatermarkChange: (Boolean) -> Unit,
+    onAudioModeChange: (AudioQualityMode) -> Unit,
+    onWifiOnlyChange: (Boolean) -> Unit,
+    onMaxConcurrentChange: (Int) -> Unit,
+    onThemeModeChange: (ThemeMode) -> Unit,
+    onUpdateChannelChange: (UpdateChannelPref) -> Unit,
+    onAutoUpdateChange: (Boolean) -> Unit,
+    onUpdateEngineNow: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyColumn(
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Text(
+                text = "Ajustes",
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+            )
+        }
+
+        // Video (MP4)
+        item {
+            SettingsSection(title = "Video (MP4)") {
+                SettingsSwitchRow(
+                    title = "TikTok sin marca de agua",
+                    subtitle = "Prioriza el stream limpio público (play_addr) y excluye la versión con marca de agua cuando TikTok la expone.",
+                    checked = settings.tiktokNoWatermark,
+                    onCheckedChange = onTiktokNoWatermarkChange
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                SettingsSwitchRow(
+                    title = "Modo compatible (H.264 máx. 1080p)",
+                    subtitle = "Activado mejora compatibilidad con WhatsApp, CapCut y TVs. Desactivado baja máxima resolución real hasta 4K sin recodificar (VP9/AV1 + AAC).",
+                    checked = settings.compatibleH264,
+                    onCheckedChange = onCompatibleH264Change
+                )
+            }
+        }
+
+        // Audio (MP3)
+        item {
+            SettingsSection(title = "Audio (MP3)") {
+                AudioQualityMode.entries.forEachIndexed { idx, mode ->
+                    val selected = settings.audioQualityMode == mode
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onAudioModeChange(mode) }
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                            contentDescription = null,
+                            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(21.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = mode.label,
+                                style = MaterialTheme.typography.titleSmall.copy(
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                )
+                            )
+                            Text(
+                                text = mode.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    if (idx < AudioQualityMode.entries.lastIndex) {
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                    }
+                }
+            }
+        }
+
+        // Network & Queue
+        item {
+            SettingsSection(title = "Red y cola") {
+                SettingsSwitchRow(
+                    title = "Solo Wi-Fi",
+                    subtitle = "Detiene descargas si estás usando datos móviles para evitar gastar tu plan con videos 4K.",
+                    checked = settings.wifiOnly,
+                    onCheckedChange = onWifiOnlyChange
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                Text(
+                    text = "Descargas simultáneas",
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text(
+                    text = "1 a la vez cuida mejor la batería y el CPU al unir o convertir con FFmpeg.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(1, 2, 3).forEach { count ->
+                        FilterChip(
+                            selected = settings.maxConcurrent == count,
+                            onClick = { onMaxConcurrentChange(count) },
+                            label = {
+                                Text(if (count == 1) "1 (Rec.)" else "$count")
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Extractor engine (yt-dlp)
+        item {
+            SettingsSection(title = "Motor de descarga (yt-dlp)") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Versión instalada",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        Text(
+                            text = engineState.currentVersion.ifBlank { "Integrada" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    SubtlePill(
+                        text = "QuickJS + FFmpeg",
+                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "Canal de actualización",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    UpdateChannelPref.entries.forEach { channel ->
+                        FilterChip(
+                            selected = settings.updateChannel == channel,
+                            onClick = { onUpdateChannelChange(channel) },
+                            label = { Text(channel.label) }
+                        )
+                    }
+                }
+                Text(
+                    text = settings.updateChannel.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                SettingsSwitchRow(
+                    title = "Auto-actualizar (1 vez/día en Wi-Fi)",
+                    subtitle = "Revisa silenciosamente al abrir la app si hay un parche nuevo para YouTube o TikTok.",
+                    checked = settings.autoUpdateEngine,
+                    onCheckedChange = onAutoUpdateChange
+                )
+
+                Spacer(Modifier.height(10.dp))
+                Button(
+                    onClick = onUpdateEngineNow,
+                    enabled = !engineState.isUpdating,
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    if (engineState.isUpdating) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text("Actualizando yt-dlp…")
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdateAlt,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Actualizar yt-dlp ahora")
+                    }
+                }
+                if (!engineState.statusMessage.isNullOrBlank()) {
+                    Text(
+                        text = engineState.statusMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp)
+                    )
+                }
+            }
+        }
+
+        // Appearance
+        item {
+            SettingsSection(title = "Apariencia") {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    ThemeMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = settings.themeMode == mode,
+                            onClick = { onThemeModeChange(mode) },
+                            label = { Text(mode.label) }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Storage & About
+        item {
+            SettingsSection(title = "Almacenamiento y acerca de") {
+                Text(
+                    text = "Video MP4: Movies/ClipVault",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Text(
+                    text = "Audio MP3: Music/ClipVault",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+                Text(
+                    text = "Las playlists completas crean una subcarpeta con su nombre. Los archivos aparecen automáticamente en tu Galería y reproductor de música.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                Text(
+                    text = "ClipVault v${BuildConfig.VERSION_NAME} (arm64-v8a)",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "Uso personal · Solo enlaces públicos de YouTube y TikTok (sin DRM, cuentas privadas ni evasión de CAPTCHAs).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+            }
+        }
+
+        item { Spacer(Modifier.height(16.dp)) }
+    }
+}
+
+@Composable
+private fun SettingsSection(
+    title: String,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 4.dp)
+        )
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            ),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                content = content
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp)
+        ) {
+            Text(text = title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}

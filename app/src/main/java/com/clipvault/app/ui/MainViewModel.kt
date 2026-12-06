@@ -1,0 +1,761 @@
+package com.clipvault.app.ui
+
+import android.app.Application
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.clipvault.app.ClipVaultApp
+import com.clipvault.app.data.DownloadEntity
+import com.clipvault.app.domain.AppSettings
+import com.clipvault.app.domain.AudioQualityMode
+import com.clipvault.app.domain.DownloadFormat
+import com.clipvault.app.domain.ErrorMapper
+import com.clipvault.app.domain.LinkParser
+import com.clipvault.app.domain.MediaPreview
+import com.clipvault.app.domain.ParsedLink
+import com.clipvault.app.domain.PlaylistPreview
+import com.clipvault.app.domain.ThemeMode
+import com.clipvault.app.domain.UpdateChannelPref
+import com.clipvault.app.engine.MediaStoreExporter
+import com.clipvault.app.engine.YoutubeDlEngine
+import com.clipvault.app.service.DownloadEvent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class HistoryFilter(val label: String) {
+    ALL("Todo"),
+    MP4("MP4"),
+    MP3("MP3")
+}
+
+data class PendingDuplicate(
+    val parsed: ParsedLink,
+    val format: DownloadFormat,
+    val existing: DownloadEntity,
+    val maxHeight: Int?,
+    val compatibleH264Override: Boolean?
+)
+
+data class PendingPlaylistChoice(
+    val parsed: ParsedLink,
+    val format: DownloadFormat,
+    val maxHeight: Int?,
+    val compatibleH264Override: Boolean?
+)
+
+data class PlaylistSheetState(
+    val format: DownloadFormat,
+    val maxHeight: Int?,
+    val compatibleH264Override: Boolean?,
+    val isLoading: Boolean = true,
+    val preview: PlaylistPreview? = null,
+    val selectedIds: Set<String> = emptySet(),
+    val errorMessage: String? = null
+)
+
+data class LinkUiState(
+    val rawInput: String = "",
+    val parsed: ParsedLink? = null,
+    val fromClipboard: Boolean = false,
+    val unsupportedInputError: Boolean = false,
+    val isLoadingPreview: Boolean = false,
+    val preview: MediaPreview? = null,
+    val previewError: String? = null,
+    val selectedMaxHeight: Int? = null,
+    val compatibleOverride: Boolean? = null,
+    val clipboardBanner: ParsedLink? = null,
+    val showQualitySheet: Boolean = false,
+    val pendingPlaylistChoice: PendingPlaylistChoice? = null,
+    val playlistSheet: PlaylistSheetState? = null,
+    val pendingDuplicate: PendingDuplicate? = null
+)
+
+data class EngineUpdateUiState(
+    val isUpdating: Boolean = false,
+    val statusMessage: String? = null,
+    val currentVersion: String = ""
+)
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as ClipVaultApp
+    private val dao = app.database.downloadDao()
+    private val settingsRepo = app.settingsRepository
+    private val queueManager = app.queueManager
+
+    private val _linkState = MutableStateFlow(LinkUiState())
+    val linkState: StateFlow<LinkUiState> = _linkState.asStateFlow()
+
+    private val _engineState = MutableStateFlow(EngineUpdateUiState())
+    val engineState: StateFlow<EngineUpdateUiState> = _engineState.asStateFlow()
+
+    private val _historyQuery = MutableStateFlow("")
+    val historyQuery: StateFlow<String> = _historyQuery.asStateFlow()
+
+    private val _historyFilter = MutableStateFlow(HistoryFilter.ALL)
+    val historyFilter: StateFlow<HistoryFilter> = _historyFilter.asStateFlow()
+
+    private val _deleteTarget = MutableStateFlow<DownloadEntity?>(null)
+    val deleteTarget: StateFlow<DownloadEntity?> = _deleteTarget.asStateFlow()
+
+    private val _snackbarMessages = MutableSharedFlow<String>(extraBufferCapacity = 16)
+    val snackbarMessages: SharedFlow<String> = _snackbarMessages.asSharedFlow()
+
+    val settings: StateFlow<AppSettings> = settingsRepo.settingsFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
+
+    val queueItems: StateFlow<List<DownloadEntity>> = dao.observeQueueAndFailed()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val allHistory: StateFlow<List<DownloadEntity>> = dao.observeCompletedHistory()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val filteredHistory: StateFlow<List<DownloadEntity>> = combine(
+        allHistory,
+        _historyQuery,
+        _historyFilter
+    ) { items, query, filter ->
+        val q = query.trim().lowercase()
+        items.filter { item ->
+            val formatMatch = when (filter) {
+                HistoryFilter.ALL -> true
+                HistoryFilter.MP4 -> item.formatEnum == DownloadFormat.MP4
+                HistoryFilter.MP3 -> item.formatEnum == DownloadFormat.MP3
+            }
+            val queryMatch = q.isEmpty() ||
+                item.title.lowercase().contains(q) ||
+                (item.author?.lowercase()?.contains(q) == true) ||
+                (item.playlistSubfolder?.lowercase()?.contains(q) == true) ||
+                (item.fileName?.lowercase()?.contains(q) == true)
+            formatMatch && queryMatch
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val dismissedClipboardKeys = HashSet<String>()
+    private var lastAutoLoadedClipboardKey: String? = null
+    private var previewJob: Job? = null
+    private var playlistJob: Job? = null
+    private var previewProcessId: String? = null
+    private var playlistProcessId: String? = null
+
+    init {
+        viewModelScope.launch {
+            val ver = YoutubeDlEngine.getVersion(app)
+            _engineState.update { it.copy(currentVersion = ver) }
+        }
+        viewModelScope.launch {
+            settingsRepo.settingsFlow.collect { s ->
+                if (s.lastYtDlpVersion.isNotBlank()) {
+                    _engineState.update { it.copy(currentVersion = s.lastYtDlpVersion) }
+                }
+            }
+        }
+        viewModelScope.launch {
+            queueManager.events.collect { event ->
+                when (event) {
+                    is DownloadEvent.Completed ->
+                        _snackbarMessages.tryEmit("Listo: ${event.entity.title}")
+                    is DownloadEvent.Notice ->
+                        _snackbarMessages.tryEmit(event.message)
+                    is DownloadEvent.Failed -> Unit
+                }
+            }
+        }
+    }
+
+    fun checkClipboardOnFocus() {
+        val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        val clip = runCatching {
+            if (!cm.hasPrimaryClip()) null else cm.primaryClip?.getItemAt(0)?.coerceToText(app)?.toString()
+        }.getOrNull() ?: return
+
+        val parsed = LinkParser.parse(clip) ?: return
+        val key = parsed.canonicalKey
+        if (key in dismissedClipboardKeys) return
+
+        val current = _linkState.value
+        if (current.parsed?.canonicalKey == key) return
+        if (lastAutoLoadedClipboardKey == key && current.rawInput.isBlank()) return
+
+        viewModelScope.launch {
+            val alreadyDoneMp4 = dao.findDuplicate(key, DownloadFormat.MP4.name)
+            val alreadyDoneMp3 = dao.findDuplicate(key, DownloadFormat.MP3.name)
+            if (alreadyDoneMp4 != null && alreadyDoneMp3 != null) {
+                return@launch
+            }
+            if (_linkState.value.rawInput.isBlank()) {
+                lastAutoLoadedClipboardKey = key
+                applyParsedLink(parsed, rawText = parsed.rawUrl, fromClipboard = true)
+            } else {
+                _linkState.update { it.copy(clipboardBanner = parsed) }
+            }
+        }
+    }
+
+    fun pasteFromClipboard() {
+        val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        val text = runCatching {
+            cm?.primaryClip?.getItemAt(0)?.coerceToText(app)?.toString()
+        }.getOrNull()?.trim().orEmpty()
+        if (text.isEmpty()) {
+            _snackbarMessages.tryEmit("El portapapeles está vacío.")
+            return
+        }
+        onInputChanged(text, fromClipboard = false)
+    }
+
+    fun acceptClipboardBanner() {
+        val banner = _linkState.value.clipboardBanner ?: return
+        lastAutoLoadedClipboardKey = banner.canonicalKey
+        applyParsedLink(banner, rawText = banner.rawUrl, fromClipboard = true)
+    }
+
+    fun dismissClipboardBanner() {
+        val banner = _linkState.value.clipboardBanner ?: return
+        dismissedClipboardKeys.add(banner.canonicalKey)
+        _linkState.update { it.copy(clipboardBanner = null) }
+    }
+
+    fun onInputChanged(newText: String, fromClipboard: Boolean = false) {
+        val trimmed = newText.trim()
+        if (trimmed.isEmpty()) {
+            clearInput(markDismissed = false)
+            return
+        }
+        val parsed = LinkParser.parse(trimmed)
+        if (parsed != null) {
+            if (_linkState.value.parsed?.canonicalKey == parsed.canonicalKey &&
+                _linkState.value.parsed?.playlistId == parsed.playlistId
+            ) {
+                _linkState.update { it.copy(rawInput = newText, unsupportedInputError = false) }
+                return
+            }
+            applyParsedLink(parsed, rawText = newText, fromClipboard = fromClipboard)
+        } else {
+            cancelPreviewFetch()
+            val looksLikeUrl = trimmed.contains("http://", true) ||
+                trimmed.contains("https://", true) ||
+                trimmed.contains(".com", true) ||
+                trimmed.contains(".be/", true)
+            _linkState.update {
+                it.copy(
+                    rawInput = newText,
+                    parsed = null,
+                    fromClipboard = false,
+                    unsupportedInputError = looksLikeUrl,
+                    isLoadingPreview = false,
+                    preview = null,
+                    previewError = null,
+                    selectedMaxHeight = null,
+                    compatibleOverride = null
+                )
+            }
+        }
+    }
+
+    fun loadExternalSharedText(sharedText: String?): Boolean {
+        val parsed = LinkParser.parse(sharedText) ?: return false
+        applyParsedLink(parsed, rawText = parsed.rawUrl, fromClipboard = false)
+        return true
+    }
+
+    fun clearInput(markDismissed: Boolean = true) {
+        if (markDismissed) {
+            _linkState.value.parsed?.canonicalKey?.let { dismissedClipboardKeys.add(it) }
+        }
+        cancelPreviewFetch()
+        _linkState.update {
+            it.copy(
+                rawInput = "",
+                parsed = null,
+                fromClipboard = false,
+                unsupportedInputError = false,
+                isLoadingPreview = false,
+                preview = null,
+                previewError = null,
+                selectedMaxHeight = null,
+                compatibleOverride = null,
+                showQualitySheet = false
+            )
+        }
+    }
+
+    private fun applyParsedLink(parsed: ParsedLink, rawText: String, fromClipboard: Boolean) {
+        cancelPreviewFetch()
+        _linkState.update {
+            it.copy(
+                rawInput = rawText,
+                parsed = parsed,
+                fromClipboard = fromClipboard,
+                unsupportedInputError = false,
+                clipboardBanner = if (it.clipboardBanner?.canonicalKey == parsed.canonicalKey) null else it.clipboardBanner,
+                isLoadingPreview = !parsed.isPurePlaylist,
+                preview = null,
+                previewError = null,
+                selectedMaxHeight = null,
+                compatibleOverride = null
+            )
+        }
+        if (!parsed.isPurePlaylist) {
+            fetchPreviewAsync(parsed)
+        }
+    }
+
+    private fun fetchPreviewAsync(parsed: ParsedLink) {
+        val procId = "preview_${System.currentTimeMillis()}"
+        previewProcessId = procId
+        previewJob = viewModelScope.launch {
+            val result = runCatching {
+                YoutubeDlEngine.fetchVideoPreview(app, parsed.singleVideoUrl, processId = procId)
+            }
+            if (_linkState.value.parsed?.canonicalKey != parsed.canonicalKey) return@launch
+            result.onSuccess { preview ->
+                _linkState.update {
+                    it.copy(
+                        isLoadingPreview = false,
+                        preview = preview,
+                        previewError = null
+                    )
+                }
+            }.onFailure { err ->
+                val friendly = ErrorMapper.map(err.message, isTikTokPhoto = parsed.isTikTokPhoto)
+                _linkState.update {
+                    it.copy(
+                        isLoadingPreview = false,
+                        previewError = friendly.message
+                    )
+                }
+            }
+        }
+    }
+
+    private fun cancelPreviewFetch() {
+        previewProcessId?.let { YoutubeDlEngine.cancelProcess(it) }
+        previewProcessId = null
+        previewJob?.cancel()
+        previewJob = null
+    }
+
+    fun openQualitySheet() {
+        _linkState.update { it.copy(showQualitySheet = true) }
+    }
+
+    fun closeQualitySheet() {
+        _linkState.update { it.copy(showQualitySheet = false) }
+    }
+
+    fun selectVideoQuality(maxHeight: Int?, compatibleH264Override: Boolean?) {
+        _linkState.update {
+            it.copy(
+                selectedMaxHeight = maxHeight,
+                compatibleOverride = compatibleH264Override,
+                showQualitySheet = false
+            )
+        }
+    }
+
+    fun onDownloadClicked(
+        format: DownloadFormat,
+        onEnqueued: (() -> Unit)? = null
+    ) {
+        val state = _linkState.value
+        val parsed = state.parsed ?: return
+
+        if ((parsed.isTikTokPhoto || state.preview?.isTikTokPhotoOnly == true) && format == DownloadFormat.MP4) {
+            _snackbarMessages.tryEmit("Este link de TikTok es un carrusel de fotos. Descarga el audio en MP3.")
+            return
+        }
+
+        if (state.preview?.isLive == true) {
+            _snackbarMessages.tryEmit("Transmisión en vivo activa. Espera a que termine para descargarla.")
+            return
+        }
+
+        if (parsed.isPurePlaylist) {
+            openPlaylistSelection(
+                parsed = parsed,
+                format = format,
+                maxHeight = state.selectedMaxHeight,
+                compatibleOverride = state.compatibleOverride
+            )
+            return
+        }
+
+        if (parsed.hasDownloadablePlaylist) {
+            _linkState.update {
+                it.copy(
+                    pendingPlaylistChoice = PendingPlaylistChoice(
+                        parsed = parsed,
+                        format = format,
+                        maxHeight = state.selectedMaxHeight,
+                        compatibleH264Override = state.compatibleOverride
+                    )
+                )
+            }
+            return
+        }
+
+        checkDuplicateAndEnqueueSingle(
+            parsed = parsed,
+            format = format,
+            maxHeight = state.selectedMaxHeight,
+            compatibleOverride = state.compatibleOverride,
+            onEnqueued = onEnqueued
+        )
+    }
+
+    fun openPlaylistExplicitly(format: DownloadFormat = DownloadFormat.MP4) {
+        val state = _linkState.value
+        val parsed = state.parsed ?: return
+        if (!parsed.hasDownloadablePlaylist) return
+        openPlaylistSelection(
+            parsed = parsed,
+            format = format,
+            maxHeight = state.selectedMaxHeight,
+            compatibleOverride = state.compatibleOverride
+        )
+    }
+
+    fun dismissPlaylistChoice() {
+        _linkState.update { it.copy(pendingPlaylistChoice = null) }
+    }
+
+    fun chooseSingleFromPlaylist(onEnqueued: (() -> Unit)? = null) {
+        val choice = _linkState.value.pendingPlaylistChoice ?: return
+        _linkState.update { it.copy(pendingPlaylistChoice = null) }
+        checkDuplicateAndEnqueueSingle(
+            parsed = choice.parsed,
+            format = choice.format,
+            maxHeight = choice.maxHeight,
+            compatibleOverride = choice.compatibleH264Override,
+            onEnqueued = onEnqueued
+        )
+    }
+
+    fun chooseWholePlaylist() {
+        val choice = _linkState.value.pendingPlaylistChoice ?: return
+        _linkState.update { it.copy(pendingPlaylistChoice = null) }
+        openPlaylistSelection(
+            parsed = choice.parsed,
+            format = choice.format,
+            maxHeight = choice.maxHeight,
+            compatibleOverride = choice.compatibleH264Override
+        )
+    }
+
+    private fun openPlaylistSelection(
+        parsed: ParsedLink,
+        format: DownloadFormat,
+        maxHeight: Int?,
+        compatibleOverride: Boolean?
+    ) {
+        val playlistUrl = parsed.playlistUrl ?: return
+        playlistProcessId?.let { YoutubeDlEngine.cancelProcess(it) }
+        playlistJob?.cancel()
+
+        _linkState.update {
+            it.copy(
+                playlistSheet = PlaylistSheetState(
+                    format = format,
+                    maxHeight = maxHeight,
+                    compatibleH264Override = compatibleOverride,
+                    isLoading = true
+                )
+            )
+        }
+
+        val procId = "pl_${System.currentTimeMillis()}"
+        playlistProcessId = procId
+        playlistJob = viewModelScope.launch {
+            val result = runCatching {
+                YoutubeDlEngine.fetchPlaylistPreview(app, playlistUrl, parsed.playlistId, processId = procId)
+            }
+            result.onSuccess { preview ->
+                _linkState.update { state ->
+                    state.copy(
+                        playlistSheet = state.playlistSheet?.copy(
+                            isLoading = false,
+                            preview = preview,
+                            selectedIds = preview.entries.map { it.id }.toSet(),
+                            errorMessage = if (preview.entries.isEmpty()) "No se encontraron videos públicos en esta playlist." else null
+                        )
+                    )
+                }
+            }.onFailure { err ->
+                val friendly = ErrorMapper.map(err.message)
+                _linkState.update { state ->
+                    state.copy(
+                        playlistSheet = state.playlistSheet?.copy(
+                            isLoading = false,
+                            errorMessage = friendly.message
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun setPlaylistFormat(format: DownloadFormat) {
+        _linkState.update { state ->
+            state.copy(playlistSheet = state.playlistSheet?.copy(format = format))
+        }
+    }
+
+    fun togglePlaylistEntry(id: String) {
+        _linkState.update { state ->
+            val sheet = state.playlistSheet ?: return@update state
+            val next = if (id in sheet.selectedIds) sheet.selectedIds - id else sheet.selectedIds + id
+            state.copy(playlistSheet = sheet.copy(selectedIds = next))
+        }
+    }
+
+    fun selectAllPlaylistEntries(selectAll: Boolean) {
+        _linkState.update { state ->
+            val sheet = state.playlistSheet ?: return@update state
+            val allIds = if (selectAll) sheet.preview?.entries?.map { it.id }?.toSet().orEmpty() else emptySet()
+            state.copy(playlistSheet = sheet.copy(selectedIds = allIds))
+        }
+    }
+
+    fun dismissPlaylistSheet() {
+        playlistProcessId?.let { YoutubeDlEngine.cancelProcess(it) }
+        playlistProcessId = null
+        playlistJob?.cancel()
+        playlistJob = null
+        _linkState.update { it.copy(playlistSheet = null) }
+    }
+
+    fun confirmPlaylistDownload(onEnqueued: (() -> Unit)? = null) {
+        val sheet = _linkState.value.playlistSheet ?: return
+        val preview = sheet.preview ?: return
+        val chosen = preview.entries.filter { it.id in sheet.selectedIds }
+        if (chosen.isEmpty()) {
+            _snackbarMessages.tryEmit("Selecciona al menos un video.")
+            return
+        }
+        viewModelScope.launch {
+            val count = queueManager.enqueuePlaylist(
+                playlistTitle = preview.title,
+                entries = chosen,
+                format = sheet.format,
+                maxHeight = sheet.maxHeight,
+                compatibleH264Override = sheet.compatibleH264Override
+            )
+            _linkState.value.parsed?.canonicalKey?.let { dismissedClipboardKeys.add(it) }
+            _linkState.update { it.copy(playlistSheet = null) }
+            clearInput(markDismissed = true)
+            _snackbarMessages.tryEmit("$count videos añadidos a la cola (${sheet.format.label}).")
+            onEnqueued?.invoke()
+        }
+    }
+
+    private fun checkDuplicateAndEnqueueSingle(
+        parsed: ParsedLink,
+        format: DownloadFormat,
+        maxHeight: Int?,
+        compatibleOverride: Boolean?,
+        onEnqueued: (() -> Unit)?
+    ) {
+        viewModelScope.launch {
+            val existing = queueManager.findDuplicate(parsed.canonicalKey, format)
+            if (existing != null) {
+                val stillValid = existing.statusEnum.isActive ||
+                    withContext(Dispatchers.IO) {
+                        MediaStoreExporter.exists(app, existing.contentUri, existing.legacyFilePath)
+                    }
+                if (stillValid) {
+                    _linkState.update {
+                        it.copy(
+                            pendingDuplicate = PendingDuplicate(
+                                parsed = parsed,
+                                format = format,
+                                existing = existing,
+                                maxHeight = maxHeight,
+                                compatibleH264Override = compatibleOverride
+                            )
+                        )
+                    }
+                    return@launch
+                }
+            }
+            enqueueSingleInternal(parsed, format, maxHeight, compatibleOverride, onEnqueued)
+        }
+    }
+
+    fun dismissDuplicateDialog() {
+        _linkState.update { it.copy(pendingDuplicate = null) }
+    }
+
+    fun confirmDuplicateRedownload(onEnqueued: (() -> Unit)? = null) {
+        val dup = _linkState.value.pendingDuplicate ?: return
+        _linkState.update { it.copy(pendingDuplicate = null) }
+        viewModelScope.launch {
+            enqueueSingleInternal(
+                parsed = dup.parsed,
+                format = dup.format,
+                maxHeight = dup.maxHeight,
+                compatibleOverride = dup.compatibleH264Override,
+                onEnqueued = onEnqueued
+            )
+        }
+    }
+
+    private suspend fun enqueueSingleInternal(
+        parsed: ParsedLink,
+        format: DownloadFormat,
+        maxHeight: Int?,
+        compatibleOverride: Boolean?,
+        onEnqueued: (() -> Unit)?
+    ) {
+        val preview = _linkState.value.preview?.takeIf {
+            _linkState.value.parsed?.canonicalKey == parsed.canonicalKey
+        }
+        queueManager.enqueueSingle(
+            parsed = parsed,
+            format = format,
+            preview = preview,
+            maxHeight = maxHeight,
+            compatibleH264Override = compatibleOverride
+        )
+        dismissedClipboardKeys.add(parsed.canonicalKey)
+        clearInput(markDismissed = true)
+        _snackbarMessages.tryEmit("Descarga ${format.label} añadida a la cola.")
+        onEnqueued?.invoke()
+    }
+
+    // Queue actions
+    fun cancelDownload(id: Long) = queueManager.cancel(id)
+    fun cancelAllDownloads() = queueManager.cancelAll()
+    fun retryDownload(id: Long) = queueManager.retry(id)
+    fun updateEngineAndRetry(id: Long) = queueManager.updateEngineAndRetry(id)
+    fun dismissFailed(id: Long) = queueManager.dismissFailed(id)
+    fun clearFailed() = queueManager.clearFailed()
+
+    // History actions
+    fun setHistoryQuery(query: String) {
+        _historyQuery.value = query
+    }
+
+    fun setHistoryFilter(filter: HistoryFilter) {
+        _historyFilter.value = filter
+    }
+
+    fun requestDeleteHistoryItem(entity: DownloadEntity) {
+        _deleteTarget.value = entity
+    }
+
+    fun cancelDeleteHistoryItem() {
+        _deleteTarget.value = null
+    }
+
+    fun confirmDeleteHistoryItem(alsoDeleteFile: Boolean) {
+        val target = _deleteTarget.value ?: return
+        _deleteTarget.value = null
+        viewModelScope.launch {
+            if (alsoDeleteFile) {
+                val deleted = withContext(Dispatchers.IO) {
+                    MediaStoreExporter.deleteFile(app, target.contentUri, target.legacyFilePath)
+                }
+                dao.deleteById(target.id)
+                _snackbarMessages.tryEmit(
+                    if (deleted) "Archivo y registro eliminados."
+                    else "Registro eliminado (el archivo ya no existía)."
+                )
+            } else {
+                dao.deleteById(target.id)
+                _snackbarMessages.tryEmit("Quitado del historial.")
+            }
+        }
+    }
+
+    fun clearCompletedHistoryOnly() {
+        viewModelScope.launch {
+            dao.clearCompletedHistory()
+            _snackbarMessages.tryEmit("Historial limpiado (los archivos siguen en tu celular).")
+        }
+    }
+
+    // Settings actions
+    fun setCompatibleH264(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setCompatibleH264(enabled) }
+    }
+
+    fun setTiktokNoWatermark(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setTiktokNoWatermark(enabled) }
+    }
+
+    fun setAudioQualityMode(mode: AudioQualityMode) {
+        viewModelScope.launch { settingsRepo.setAudioQualityMode(mode) }
+    }
+
+    fun setWifiOnly(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setWifiOnly(enabled) }
+    }
+
+    fun setMaxConcurrent(count: Int) {
+        viewModelScope.launch { settingsRepo.setMaxConcurrent(count) }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch { settingsRepo.setThemeMode(mode) }
+    }
+
+    fun setUpdateChannel(channel: UpdateChannelPref) {
+        viewModelScope.launch { settingsRepo.setUpdateChannel(channel) }
+    }
+
+    fun setAutoUpdateEngine(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setAutoUpdateEngine(enabled) }
+    }
+
+    fun updateEngineNow() {
+        if (_engineState.value.isUpdating) return
+        viewModelScope.launch {
+            _engineState.update { it.copy(isUpdating = true, statusMessage = "Buscando actualización…") }
+            val channel = settings.value.updateChannel
+            val result = runCatching {
+                YoutubeDlEngine.updateEngine(app, channel)
+            }
+            result.onSuccess { res ->
+                settingsRepo.recordEngineCheck(System.currentTimeMillis(), res.version)
+                val msg = if (res.updated) {
+                    "Actualizado a ${res.version} (${channel.label})."
+                } else {
+                    "Ya estás al día (${res.version})."
+                }
+                _engineState.update {
+                    it.copy(isUpdating = false, statusMessage = msg, currentVersion = res.version)
+                }
+                _snackbarMessages.tryEmit(msg)
+            }.onFailure { err ->
+                val root = generateSequence(err) { it.cause }.last()
+                val detail = listOfNotNull(
+                    root::class.java.simpleName.takeIf { it.isNotBlank() },
+                    (root.message ?: err.message)?.takeIf { it.isNotBlank() }?.take(140)
+                ).joinToString(": ").ifBlank { "sin conexión" }
+                val msg = "No se pudo actualizar: $detail"
+                _engineState.update { it.copy(isUpdating = false, statusMessage = msg) }
+                _snackbarMessages.tryEmit(msg)
+            }
+        }
+    }
+
+    override fun onCleared() {
+        cancelPreviewFetch()
+        playlistProcessId?.let { YoutubeDlEngine.cancelProcess(it) }
+        playlistJob?.cancel()
+        super.onCleared()
+    }
+}
