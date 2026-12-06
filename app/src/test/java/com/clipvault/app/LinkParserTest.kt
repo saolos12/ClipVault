@@ -81,10 +81,41 @@ class LinkParserTest {
     }
 
     @Test
+    fun parsesExtraPlatformsWhenEnabledAndSkipsWhenCoreOnly() {
+        val ig = LinkParser.parse("https://www.instagram.com/reel/C8AbCdEf123/?igsh=xyz", allowExtraPlatforms = true)
+        assertNotNull(ig)
+        assertEquals(Platform.INSTAGRAM, ig!!.platform)
+        assertEquals("ig:C8AbCdEf123", ig.canonicalKey)
+        assertNull(LinkParser.parse("https://www.instagram.com/reel/C8AbCdEf123/", allowExtraPlatforms = false))
+
+        val x = LinkParser.parse("Mira https://x.com/user_test/status/1800123456789012345?s=20", allowExtraPlatforms = true)
+        assertNotNull(x)
+        assertEquals(Platform.TWITTER, x!!.platform)
+        assertEquals("x:1800123456789012345", x.canonicalKey)
+
+        val fb = LinkParser.parse("https://fb.watch/abcXYZ123/", allowExtraPlatforms = true)
+        assertNotNull(fb)
+        assertEquals(Platform.FACEBOOK, fb!!.platform)
+
+        val sc = LinkParser.parse("https://soundcloud.com/artist-name/track-name", allowExtraPlatforms = true)
+        assertNotNull(sc)
+        assertEquals(Platform.SOUNDCLOUD, sc!!.platform)
+        assertTrue(sc.isAudioOnly)
+        assertNull(LinkParser.parse("https://soundcloud.com/discover/sets", allowExtraPlatforms = true))
+
+        val tw = LinkParser.parse("https://clips.twitch.tv/CoolClipSlug123", allowExtraPlatforms = true)
+        assertNotNull(tw)
+        assertEquals(Platform.TWITCH, tw!!.platform)
+        assertEquals("tw:clip:CoolClipSlug123", tw.canonicalKey)
+    }
+
+    @Test
     fun rejectsUnsupportedDomainsAndBareHomepages() {
         assertNull(LinkParser.parse("https://www.google.com/search?q=test"))
         assertNull(LinkParser.parse("https://www.youtube.com/"))
         assertNull(LinkParser.parse("https://www.tiktok.com/"))
+        assertNull(LinkParser.parse("https://www.instagram.com/"))
+        assertNull(LinkParser.parse("https://x.com/home"))
         assertNull(LinkParser.parse("hola mundo sin links"))
         assertNull(LinkParser.parse(""))
     }

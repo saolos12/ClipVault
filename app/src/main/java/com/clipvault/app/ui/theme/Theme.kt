@@ -26,6 +26,11 @@ object ClipVaultColors {
     val AmberWarn = Color(0xFFFBBF24)
     val YouTubeRed = Color(0xFFFF4E45)
     val TikTokTeal = Color(0xFF25F4EE)
+    val InstagramPink = Color(0xFFE1306C)
+    val TwitterSky = Color(0xFF38BDF8)
+    val FacebookBlue = Color(0xFF3B82F6)
+    val SoundCloudOrange = Color(0xFFFF5500)
+    val TwitchPurple = Color(0xFF9146FF)
 }
 
 private val DarkColors = darkColorScheme(

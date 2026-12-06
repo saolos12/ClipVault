@@ -355,6 +355,16 @@ class DownloadQueueManager(
                 return
             }
 
+            if (initialEntity.platformEnum == Platform.SOUNDCLOUD && initialEntity.formatEnum == DownloadFormat.MP4) {
+                dao.markFailed(
+                    id = id,
+                    errorMessage = "SoundCloud es solo audio. Descárgalo en formato MP3.",
+                    suggestEngineUpdate = false
+                )
+                dao.getById(id)?.let { _events.tryEmit(DownloadEvent.Failed(it)) }
+                return
+            }
+
             var lastDbUpdateMs = 0L
             var lastPhase = ""
             val result = YoutubeDlEngine.downloadMedia(
@@ -366,6 +376,7 @@ class DownloadQueueManager(
                 compatibleH264 = initialEntity.requestedCompatibleH264,
                 tiktokNoWatermark = initialEntity.requestedTiktokNoWatermark,
                 audioMode = initialEntity.audioModeEnum,
+                squareMp3Cover = settings.squareMp3Cover,
                 fallbackTitle = initialEntity.title,
                 workDir = workDir,
                 processId = processId,
@@ -419,10 +430,16 @@ class DownloadQueueManager(
             )
             refreshSummary()
 
+            val exportBaseName = FilenameUtils.formatExportBaseName(
+                template = settings.filenameTemplate,
+                title = result.title,
+                author = result.author,
+                platform = initialEntity.platformEnum
+            )
             val exported = MediaStoreExporter.export(
                 context = appContext,
                 sourceFile = result.outputFile,
-                desiredTitle = result.title,
+                desiredTitle = exportBaseName,
                 format = initialEntity.formatEnum,
                 playlistSubfolder = initialEntity.playlistSubfolder
             )
@@ -539,6 +556,11 @@ class DownloadQueueManager(
             Platform.YOUTUBE_SHORTS -> "YouTube Short"
             Platform.YOUTUBE_MUSIC -> "Audio de YouTube Music"
             Platform.TIKTOK -> "Video de TikTok"
+            Platform.INSTAGRAM -> "Video de Instagram"
+            Platform.TWITTER -> "Video de X / Twitter"
+            Platform.FACEBOOK -> "Video de Facebook"
+            Platform.SOUNDCLOUD -> "Audio de SoundCloud"
+            Platform.TWITCH -> "Clip / Video de Twitch"
         }
     }
 

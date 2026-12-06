@@ -11,6 +11,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.clipvault.app.domain.AppSettings
 import com.clipvault.app.domain.AudioQualityMode
+import com.clipvault.app.domain.FilenameTemplate
+import com.clipvault.app.domain.QuickShareMode
 import com.clipvault.app.domain.ThemeMode
 import com.clipvault.app.domain.UpdateChannelPref
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +27,10 @@ class SettingsRepository(private val context: Context) {
         val COMPATIBLE_H264 = booleanPreferencesKey("compatible_h264")
         val TIKTOK_NO_WATERMARK = booleanPreferencesKey("tiktok_no_watermark")
         val AUDIO_QUALITY = stringPreferencesKey("audio_quality")
+        val SQUARE_MP3_COVER = booleanPreferencesKey("square_mp3_cover")
+        val FILENAME_TEMPLATE = stringPreferencesKey("filename_template")
+        val QUICK_SHARE_MODE = stringPreferencesKey("quick_share_mode")
+        val AUTO_DETECT_EXTRA = booleanPreferencesKey("auto_detect_extra_platforms")
         val WIFI_ONLY = booleanPreferencesKey("wifi_only")
         val MAX_CONCURRENT = intPreferencesKey("max_concurrent")
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -41,6 +47,14 @@ class SettingsRepository(private val context: Context) {
             audioQualityMode = prefs[Keys.AUDIO_QUALITY]
                 ?.let { runCatching { AudioQualityMode.valueOf(it) }.getOrNull() }
                 ?: AudioQualityMode.MP3_320,
+            squareMp3Cover = prefs[Keys.SQUARE_MP3_COVER] ?: true,
+            filenameTemplate = prefs[Keys.FILENAME_TEMPLATE]
+                ?.let { runCatching { FilenameTemplate.valueOf(it) }.getOrNull() }
+                ?: FilenameTemplate.TITLE,
+            quickShareMode = prefs[Keys.QUICK_SHARE_MODE]
+                ?.let { runCatching { QuickShareMode.valueOf(it) }.getOrNull() }
+                ?: QuickShareMode.ASK,
+            autoDetectExtraPlatforms = prefs[Keys.AUTO_DETECT_EXTRA] ?: false,
             wifiOnly = prefs[Keys.WIFI_ONLY] ?: false,
             maxConcurrent = (prefs[Keys.MAX_CONCURRENT] ?: 1).coerceIn(1, 3),
             themeMode = prefs[Keys.THEME_MODE]
@@ -67,6 +81,22 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setAudioQualityMode(mode: AudioQualityMode) {
         context.settingsDataStore.edit { it[Keys.AUDIO_QUALITY] = mode.name }
+    }
+
+    suspend fun setSquareMp3Cover(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.SQUARE_MP3_COVER] = enabled }
+    }
+
+    suspend fun setFilenameTemplate(template: FilenameTemplate) {
+        context.settingsDataStore.edit { it[Keys.FILENAME_TEMPLATE] = template.name }
+    }
+
+    suspend fun setQuickShareMode(mode: QuickShareMode) {
+        context.settingsDataStore.edit { it[Keys.QUICK_SHARE_MODE] = mode.name }
+    }
+
+    suspend fun setAutoDetectExtraPlatforms(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.AUTO_DETECT_EXTRA] = enabled }
     }
 
     suspend fun setWifiOnly(enabled: Boolean) {

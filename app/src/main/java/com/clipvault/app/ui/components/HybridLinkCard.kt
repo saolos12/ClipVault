@@ -20,13 +20,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PhotoLibrary
-import androidx.compose.material.icons.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Videocam
 import androidx.compose.material.icons.rounded.WarningAmber
@@ -77,11 +77,12 @@ fun HybridLinkCard(
     val preview = linkState.preview
     val isTikTok = parsed.platform == Platform.TIKTOK
     val isPhotoSlideshow = parsed.isTikTokPhoto || (preview?.isTikTokPhotoOnly == true)
+    val isAudioOnly = parsed.isAudioOnly || isPhotoSlideshow
     val isLive = preview?.isLive == true
     val effectiveCompat = linkState.compatibleOverride ?: settings.compatibleH264
 
     val mp4Sublabel = when {
-        isPhotoSlideshow -> "Solo audio"
+        isAudioOnly -> "Solo audio"
         isLive -> "En vivo"
         linkState.selectedMaxHeight != null -> buildString {
             append("${linkState.selectedMaxHeight}p")
@@ -142,6 +143,12 @@ fun HybridLinkCard(
                             containerColor = MaterialTheme.colorScheme.errorContainer,
                             contentColor = MaterialTheme.colorScheme.onErrorContainer
                         )
+                    } else if (parsed.isAudioOnly) {
+                        SubtlePill(
+                            text = "Solo audio",
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                        )
                     }
                 }
                 if (showDismissButton) {
@@ -180,7 +187,7 @@ fun HybridLinkCard(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.PlaylistPlay,
+                            imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.size(28.dp)
@@ -233,7 +240,11 @@ fun HybridLinkCard(
                             )
                         } else {
                             Icon(
-                                imageVector = if (isPhotoSlideshow) Icons.Rounded.PhotoLibrary else Icons.Rounded.Videocam,
+                                imageVector = when {
+                                    isPhotoSlideshow -> Icons.Rounded.PhotoLibrary
+                                    parsed.isAudioOnly -> Icons.Rounded.MusicNote
+                                    else -> Icons.Rounded.Videocam
+                                },
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(26.dp)
@@ -342,7 +353,7 @@ fun HybridLinkCard(
             ) {
                 Button(
                     onClick = onDownloadMp4,
-                    enabled = !isPhotoSlideshow && !isLive,
+                    enabled = !isAudioOnly && !isLive,
                     modifier = Modifier
                         .weight(1f)
                         .height(54.dp),
@@ -406,7 +417,7 @@ fun HybridLinkCard(
             }
 
             // Secondary option chips (quality picker, TikTok no-watermark quick toggle, playlist shortcut)
-            if (!isPhotoSlideshow && !isLive) {
+            if (!isAudioOnly && !isLive) {
                 Spacer(Modifier.height(10.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -467,7 +478,7 @@ fun HybridLinkCard(
                             modifier = Modifier.height(34.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.PlaylistPlay,
+                                imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
                                 contentDescription = null,
                                 modifier = Modifier.size(17.dp)
                             )

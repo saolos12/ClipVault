@@ -228,6 +228,7 @@ object YoutubeDlEngine {
         compatibleH264: Boolean,
         tiktokNoWatermark: Boolean,
         audioMode: AudioQualityMode,
+        squareMp3Cover: Boolean = true,
         fallbackTitle: String,
         workDir: File,
         processId: String,
@@ -239,6 +240,7 @@ object YoutubeDlEngine {
 
         val wantsThumbnail = format == DownloadFormat.MP3 &&
             (audioMode == AudioQualityMode.MP3_320 || audioMode == AudioQualityMode.MP3_V0)
+        val wantsSquareCrop = wantsThumbnail && squareMp3Cover
 
         var usedThumbFallback = false
         try {
@@ -251,6 +253,7 @@ object YoutubeDlEngine {
                 tiktokNoWatermark = tiktokNoWatermark,
                 audioMode = audioMode,
                 embedThumbnail = wantsThumbnail,
+                squareMp3Cover = wantsSquareCrop,
                 workDir = workDir
             )
             executeWithProgress(request, processId, format, onProgress)
@@ -266,9 +269,68 @@ object YoutubeDlEngine {
                     msg.contains("mutagen") ||
                     msg.contains("thumbnailsconvertor") ||
                     msg.contains("embedthumbnail") ||
+                    msg.contains("crop") ||
+                    msg.contains("mjpeg") ||
                     msg.contains("webp")
                 )
-            if (isThumbnailFailure) {
+            if (isThumbnailFailure && wantsSquareCrop) {
+                // Stage 1 fallback: keep original aspect ratio thumbnail without square crop.
+                workDir.listFiles()?.forEach { it.deleteRecursively() }
+                onProgress(
+                    DownloadProgressUpdate(
+                        progress = 0f,
+                        etaSeconds = -1L,
+                        speedText = "",
+                        phaseLabel = "Reintentando con carátula original…",
+                        isProcessing = true
+                    )
+                )
+                try {
+                    val uncroppedRequest = buildDownloadRequest(
+                        url = url,
+                        platform = platform,
+                        format = format,
+                        maxHeight = maxHeight,
+                        compatibleH264 = compatibleH264,
+                        tiktokNoWatermark = tiktokNoWatermark,
+                        audioMode = audioMode,
+                        embedThumbnail = true,
+                        squareMp3Cover = false,
+                        workDir = workDir
+                    )
+                    executeWithProgress(uncroppedRequest, processId, format, onProgress)
+                } catch (e2: YoutubeDL.CanceledException) {
+                    throw e2
+                } catch (e2: InterruptedException) {
+                    throw e2
+                } catch (_: Exception) {
+                    // Stage 2 fallback: complete MP3 download without embedded thumbnail.
+                    usedThumbFallback = true
+                    workDir.listFiles()?.forEach { it.deleteRecursively() }
+                    onProgress(
+                        DownloadProgressUpdate(
+                            progress = 0f,
+                            etaSeconds = -1L,
+                            speedText = "",
+                            phaseLabel = "Reintentando sin carátula…",
+                            isProcessing = true
+                        )
+                    )
+                    val plainRequest = buildDownloadRequest(
+                        url = url,
+                        platform = platform,
+                        format = format,
+                        maxHeight = maxHeight,
+                        compatibleH264 = compatibleH264,
+                        tiktokNoWatermark = tiktokNoWatermark,
+                        audioMode = audioMode,
+                        embedThumbnail = false,
+                        squareMp3Cover = false,
+                        workDir = workDir
+                    )
+                    executeWithProgress(plainRequest, processId, format, onProgress)
+                }
+            } else if (isThumbnailFailure) {
                 usedThumbFallback = true
                 workDir.listFiles()?.forEach { it.deleteRecursively() }
                 onProgress(
@@ -289,6 +351,7 @@ object YoutubeDlEngine {
                     tiktokNoWatermark = tiktokNoWatermark,
                     audioMode = audioMode,
                     embedThumbnail = false,
+                    squareMp3Cover = false,
                     workDir = workDir
                 )
                 executeWithProgress(retryRequest, processId, format, onProgress)
@@ -372,12 +435,13 @@ object YoutubeDlEngine {
             }
         }
 
-        // YouTube / Shorts / YouTube Music
+        // YouTube / Shorts / YouTube Music / Instagram / X / Facebook / Twitch
         return if (compatibleH264) {
             "bestvideo[vcodec^=avc1]$hFilter+bestaudio[acodec^=mp4a]/" +
                 "bestvideo[vcodec^=avc1]$hFilter+bestaudio[ext=m4a]/" +
-                "bestvideo[vcodec^=avc1]$hFilter+bestaudio/" +
+                "bestvideo[vcodec^=avc]$hFilter+bestaudio/" +
                 "best[ext=mp4][vcodec^=avc1]$hFilter/" +
+                "best[ext=mp4][vcodec^=avc]$hFilter/" +
                 "best[ext=mp4]$hFilter/" +
                 "best$hFilter/best"
         } else {
@@ -385,6 +449,7 @@ object YoutubeDlEngine {
             "bestvideo$hFilter+bestaudio[acodec^=mp4a]/" +
                 "bestvideo$hFilter+bestaudio[ext=m4a]/" +
                 "bestvideo$hFilter+bestaudio/" +
+                "best[ext=mp4]$hFilter/" +
                 "best$hFilter/best"
         }
     }
@@ -398,6 +463,7 @@ object YoutubeDlEngine {
         tiktokNoWatermark: Boolean,
         audioMode: AudioQualityMode,
         embedThumbnail: Boolean,
+        squareMp3Cover: Boolean,
         workDir: File
     ): YoutubeDLRequest {
         val outputTemplate = File(workDir, "media.%(ext)s").absolutePath
@@ -442,6 +508,12 @@ object YoutubeDlEngine {
                         if (embedThumbnail) {
                             addOption("--convert-thumbnails", "jpg")
                             addOption("--embed-thumbnail")
+                            if (squareMp3Cover) {
+                                addOption(
+                                    "--postprocessor-args",
+                                    "EmbedThumbnail+ffmpeg_o:-c:a copy -c:v mjpeg -vf \"crop='min(iw,ih)':'min(iw,ih)'\" -q:v 2"
+                                )
+                            }
                         }
                     }
 
@@ -454,6 +526,12 @@ object YoutubeDlEngine {
                         if (embedThumbnail) {
                             addOption("--convert-thumbnails", "jpg")
                             addOption("--embed-thumbnail")
+                            if (squareMp3Cover) {
+                                addOption(
+                                    "--postprocessor-args",
+                                    "EmbedThumbnail+ffmpeg_o:-c:a copy -c:v mjpeg -vf \"crop='min(iw,ih)':'min(iw,ih)'\" -q:v 2"
+                                )
+                            }
                         }
                     }
 

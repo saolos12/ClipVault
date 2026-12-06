@@ -11,10 +11,12 @@ import com.clipvault.app.domain.AppSettings
 import com.clipvault.app.domain.AudioQualityMode
 import com.clipvault.app.domain.DownloadFormat
 import com.clipvault.app.domain.ErrorMapper
+import com.clipvault.app.domain.FilenameTemplate
 import com.clipvault.app.domain.LinkParser
 import com.clipvault.app.domain.MediaPreview
 import com.clipvault.app.domain.ParsedLink
 import com.clipvault.app.domain.PlaylistPreview
+import com.clipvault.app.domain.QuickShareMode
 import com.clipvault.app.domain.ThemeMode
 import com.clipvault.app.domain.UpdateChannelPref
 import com.clipvault.app.engine.MediaStoreExporter
@@ -181,17 +183,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (!cm.hasPrimaryClip()) null else cm.primaryClip?.getItemAt(0)?.coerceToText(app)?.toString()
         }.getOrNull() ?: return
 
-        val parsed = LinkParser.parse(clip) ?: return
-        val key = parsed.canonicalKey
-        if (key in dismissedClipboardKeys) return
-
-        val current = _linkState.value
-        if (current.parsed?.canonicalKey == key) return
-        if (lastAutoLoadedClipboardKey == key && current.rawInput.isBlank()) return
-
         viewModelScope.launch {
+            val allowExtra = settingsRepo.current().autoDetectExtraPlatforms
+            val parsed = LinkParser.parse(clip, allowExtraPlatforms = allowExtra) ?: return@launch
+            val key = parsed.canonicalKey
+            if (key in dismissedClipboardKeys) return@launch
+
+            val current = _linkState.value
+            if (current.parsed?.canonicalKey == key) return@launch
+            if (lastAutoLoadedClipboardKey == key && current.rawInput.isBlank()) return@launch
+
             val alreadyDoneMp4 = dao.findDuplicate(key, DownloadFormat.MP4.name)
             val alreadyDoneMp3 = dao.findDuplicate(key, DownloadFormat.MP3.name)
+            if (parsed.isAudioOnly && alreadyDoneMp3 != null) return@launch
             if (alreadyDoneMp4 != null && alreadyDoneMp3 != null) {
                 return@launch
             }
@@ -265,10 +269,78 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun loadExternalSharedText(sharedText: String?): Boolean {
-        val parsed = LinkParser.parse(sharedText) ?: return false
-        applyParsedLink(parsed, rawText = parsed.rawUrl, fromClipboard = false)
+    fun loadExternalSharedText(sharedText: String?, fromClipboard: Boolean = false): Boolean {
+        val parsed = LinkParser.parse(sharedText, allowExtraPlatforms = true) ?: return false
+        applyParsedLink(parsed, rawText = parsed.rawUrl, fromClipboard = fromClipboard)
         return true
+    }
+
+    /**
+     * Used by ShareReceiverActivity and QuickClipboardTileService to support 1-tap auto-download
+     * when QuickShareMode is AUTO_MP4 or AUTO_MP3 (reads real persisted DataStore preferences).
+     */
+    fun handleExternalLinkWithQuickMode(
+        rawText: String?,
+        fromClipboard: Boolean,
+        onInvalidLink: () -> Unit,
+        onAutoEnqueued: (DownloadFormat) -> Unit,
+        onShowSheet: () -> Unit
+    ) {
+        val parsed = LinkParser.parse(rawText, allowExtraPlatforms = true)
+        if (parsed == null) {
+            onInvalidLink()
+            return
+        }
+        viewModelScope.launch {
+            val currentSettings = settingsRepo.current()
+            val targetFormat = when (currentSettings.quickShareMode) {
+                QuickShareMode.ASK -> null
+                QuickShareMode.AUTO_MP4 -> DownloadFormat.MP4
+                QuickShareMode.AUTO_MP3 -> DownloadFormat.MP3
+            }
+
+            val canAutoDownload = targetFormat != null &&
+                !parsed.isPurePlaylist &&
+                !(targetFormat == DownloadFormat.MP4 && (parsed.isTikTokPhoto || parsed.isAudioOnly))
+
+            if (canAutoDownload && targetFormat != null) {
+                val existing = queueManager.findDuplicate(parsed.canonicalKey, targetFormat)
+                val stillValid = existing != null && (
+                    existing.statusEnum.isActive ||
+                        withContext(Dispatchers.IO) {
+                            MediaStoreExporter.exists(app, existing.contentUri, existing.legacyFilePath)
+                        }
+                    )
+                if (stillValid && existing != null) {
+                    applyParsedLink(parsed, rawText = parsed.rawUrl, fromClipboard = fromClipboard)
+                    _linkState.update {
+                        it.copy(
+                            pendingDuplicate = PendingDuplicate(
+                                parsed = parsed,
+                                format = targetFormat,
+                                existing = existing,
+                                maxHeight = null,
+                                compatibleH264Override = null
+                            )
+                        )
+                    }
+                    onShowSheet()
+                } else {
+                    queueManager.enqueueSingle(
+                        parsed = parsed,
+                        format = targetFormat,
+                        preview = null,
+                        maxHeight = null,
+                        compatibleH264Override = null
+                    )
+                    dismissedClipboardKeys.add(parsed.canonicalKey)
+                    onAutoEnqueued(targetFormat)
+                }
+            } else {
+                applyParsedLink(parsed, rawText = parsed.rawUrl, fromClipboard = fromClipboard)
+                onShowSheet()
+            }
+        }
     }
 
     fun clearInput(markDismissed: Boolean = true) {
@@ -375,6 +447,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         if ((parsed.isTikTokPhoto || state.preview?.isTikTokPhotoOnly == true) && format == DownloadFormat.MP4) {
             _snackbarMessages.tryEmit("Este link de TikTok es un carrusel de fotos. Descarga el audio en MP3.")
+            return
+        }
+
+        if (parsed.isAudioOnly && format == DownloadFormat.MP4) {
+            _snackbarMessages.tryEmit("${parsed.platform.displayName} es solo audio. Descárgalo en MP3.")
             return
         }
 
@@ -698,6 +775,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setAudioQualityMode(mode: AudioQualityMode) {
         viewModelScope.launch { settingsRepo.setAudioQualityMode(mode) }
+    }
+
+    fun setSquareMp3Cover(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setSquareMp3Cover(enabled) }
+    }
+
+    fun setFilenameTemplate(template: FilenameTemplate) {
+        viewModelScope.launch { settingsRepo.setFilenameTemplate(template) }
+    }
+
+    fun setQuickShareMode(mode: QuickShareMode) {
+        viewModelScope.launch { settingsRepo.setQuickShareMode(mode) }
+    }
+
+    fun setAutoDetectExtraPlatforms(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setAutoDetectExtraPlatforms(enabled) }
     }
 
     fun setWifiOnly(enabled: Boolean) {

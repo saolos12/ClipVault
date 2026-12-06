@@ -27,6 +27,33 @@ object FilenameUtils {
         return sanitizeFileName(raw, maxLength = maxLength, fallback = fallback)
     }
 
+    fun formatExportBaseName(
+        template: FilenameTemplate,
+        title: String,
+        author: String?,
+        platform: Platform
+    ): String {
+        val cleanTitle = title.trim().ifEmpty { "clipvault_media" }
+        val cleanAuthor = author?.trim()?.takeIf { it.isNotEmpty() }
+        val combined = when (template) {
+            FilenameTemplate.TITLE -> cleanTitle
+            FilenameTemplate.AUTHOR_TITLE -> when {
+                cleanAuthor == null -> cleanTitle
+                cleanTitle.startsWith("$cleanAuthor -", ignoreCase = true) ||
+                    cleanTitle.startsWith("$cleanAuthor –", ignoreCase = true) -> cleanTitle
+                else -> "$cleanAuthor - $cleanTitle"
+            }
+            FilenameTemplate.TITLE_AUTHOR -> when {
+                cleanAuthor == null -> cleanTitle
+                cleanTitle.endsWith("- $cleanAuthor", ignoreCase = true) ||
+                    cleanTitle.endsWith("– $cleanAuthor", ignoreCase = true) -> cleanTitle
+                else -> "$cleanTitle - $cleanAuthor"
+            }
+            FilenameTemplate.PLATFORM_TITLE -> "[${platform.displayName}] $cleanTitle"
+        }
+        return sanitizeFileName(combined)
+    }
+
     fun nextAvailableName(
         baseName: String,
         extension: String,

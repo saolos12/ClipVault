@@ -1,5 +1,7 @@
 package com.clipvault.app
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
@@ -23,15 +25,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -48,95 +52,88 @@ import com.clipvault.app.ui.theme.ClipVaultTheme
 class ShareReceiverActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
+    private var pendingClipboardRead = false
+    private var showSheetState by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val sharedText = extractSharedText(intent)
-        if (!viewModel.loadExternalSharedText(sharedText)) {
-            Toast.makeText(
-                this,
-                "ClipVault solo acepta enlaces públicos de YouTube y TikTok.",
-                Toast.LENGTH_SHORT
-            ).show()
-            finish()
-            return
-        }
+        processIntent(intent)
 
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
             val linkState by viewModel.linkState.collectAsStateWithLifecycle()
 
             ClipVaultTheme(themeMode = settings.themeMode) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = { finish() }
-                        ),
-                    contentAlignment = Alignment.BottomCenter
-                ) {
-                    Surface(
+                if (showSheetState && linkState.parsed != null) {
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .fillMaxSize()
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
-                                onClick = { /* consume click inside sheet */ }
+                                onClick = { finish() }
                             ),
-                        shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
-                        color = MaterialTheme.colorScheme.background,
-                        tonalElevation = 6.dp
+                        contentAlignment = Alignment.BottomCenter
                     ) {
-                        Column(
+                        Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .navigationBarsPadding()
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { /* consume click inside sheet */ }
+                                ),
+                            shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+                            color = MaterialTheme.colorScheme.background,
+                            tonalElevation = 6.dp
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp)
                             ) {
-                                Text(
-                                    text = "ClipVault",
-                                    style = MaterialTheme.typography.titleLarge,
-                                    modifier = Modifier.padding(start = 4.dp)
-                                )
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(
-                                        onClick = {
-                                            startActivity(
-                                                Intent(this@ShareReceiverActivity, MainActivity::class.java).apply {
-                                                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "ClipVault",
+                                        style = MaterialTheme.typography.titleLarge,
+                                        modifier = Modifier.padding(start = 4.dp)
+                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = {
+                                                startActivity(
+                                                    Intent(this@ShareReceiverActivity, MainActivity::class.java).apply {
+                                                        flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                                                    }
+                                                )
+                                                finish()
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                                contentDescription = "Abrir ClipVault",
+                                                modifier = Modifier.size(20.dp)
                                             )
-                                            finish()
                                         }
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.OpenInNew,
-                                            contentDescription = "Abrir ClipVault",
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                    Spacer(Modifier.width(2.dp))
-                                    IconButton(onClick = { finish() }) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Close,
-                                            contentDescription = "Cerrar"
-                                        )
+                                        Spacer(Modifier.width(2.dp))
+                                        IconButton(onClick = { finish() }) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Cerrar"
+                                            )
+                                        }
                                     }
                                 }
-                            }
 
-                            Spacer(Modifier.height(6.dp))
+                                Spacer(Modifier.height(6.dp))
 
-                            if (linkState.parsed != null) {
                                 HybridLinkCard(
                                     linkState = linkState,
                                     settings = settings,
@@ -157,8 +154,8 @@ class ShareReceiverActivity : ComponentActivity() {
                                     onOpenPlaylist = { viewModel.openPlaylistExplicitly(DownloadFormat.MP4) },
                                     onToggleTiktokNoWatermark = { viewModel.setTiktokNoWatermark(it) }
                                 )
+                                Spacer(Modifier.height(6.dp))
                             }
-                            Spacer(Modifier.height(6.dp))
                         }
                     }
                 }
@@ -220,8 +217,66 @@ class ShareReceiverActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val sharedText = extractSharedText(intent)
-        viewModel.loadExternalSharedText(sharedText)
+        setIntent(intent)
+        processIntent(intent)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Android 10+ requires window focus before reading the clipboard.
+        if (hasFocus && pendingClipboardRead) {
+            pendingClipboardRead = false
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            val clipText = runCatching {
+                if (cm?.hasPrimaryClip() == true) {
+                    cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()
+                } else {
+                    null
+                }
+            }.getOrNull()
+            dispatchExternalText(
+                rawText = clipText,
+                fromClipboard = true,
+                emptyMessage = "No hay un link compatible en tu portapapeles."
+            )
+        }
+    }
+
+    private fun processIntent(intent: Intent?) {
+        showSheetState = false
+        when (intent?.action) {
+            ACTION_QUICK_CLIPBOARD -> {
+                pendingClipboardRead = true
+            }
+            Intent.ACTION_SEND -> {
+                pendingClipboardRead = false
+                val sharedText = extractSharedText(intent)
+                dispatchExternalText(
+                    rawText = sharedText,
+                    fromClipboard = false,
+                    emptyMessage = "Enlace no compatible. Usa YouTube, TikTok, Instagram, X, Facebook, SoundCloud o Twitch."
+                )
+            }
+            else -> finish()
+        }
+    }
+
+    private fun dispatchExternalText(
+        rawText: String?,
+        fromClipboard: Boolean,
+        emptyMessage: String
+    ) {
+        viewModel.handleExternalLinkWithQuickMode(
+            rawText = rawText,
+            fromClipboard = fromClipboard,
+            onInvalidLink = { notifyAndClose(emptyMessage) },
+            onAutoEnqueued = { format ->
+                notifyAndClose("Descargando ${format.label} en segundo plano…")
+            },
+            onShowSheet = {
+                showSheetState = true
+            }
+        )
     }
 
     private fun extractSharedText(intent: Intent?): String? {
@@ -234,5 +289,9 @@ class ShareReceiverActivity : ComponentActivity() {
     private fun notifyAndClose(message: String) {
         Toast.makeText(applicationContext, message, Toast.LENGTH_SHORT).show()
         finish()
+    }
+
+    companion object {
+        const val ACTION_QUICK_CLIPBOARD = "com.clipvault.app.ACTION_QUICK_CLIPBOARD"
     }
 }

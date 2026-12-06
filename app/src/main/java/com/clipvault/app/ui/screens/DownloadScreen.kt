@@ -141,7 +141,7 @@ fun DownloadScreen(
                             style = MaterialTheme.typography.headlineSmall
                         )
                         Text(
-                            text = "YouTube · TikTok sin marca",
+                            text = "YouTube · TikTok · +5 plataformas",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -210,7 +210,7 @@ fun DownloadScreen(
                         shape = RoundedCornerShape(16.dp),
                         placeholder = {
                             Text(
-                                text = "Pega un link de YouTube o TikTok…",
+                                text = "Pega un link (YT, TikTok, IG, X, FB…)",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -265,7 +265,7 @@ fun DownloadScreen(
 
                 if (linkState.unsupportedInputError) {
                     Text(
-                        text = "Solo enlaces públicos de YouTube, Shorts, YT Music y TikTok.",
+                        text = "Solo enlaces públicos de YouTube, TikTok, Instagram, X, Facebook, SoundCloud o Twitch.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(start = 6.dp)
@@ -647,7 +647,7 @@ private fun EmptyDownloadHintCard(onPasteClick: () -> Unit) {
                 textAlign = TextAlign.Center
             )
             Text(
-                text = "Al volver a ClipVault detectará automáticamente cualquier enlace público de YouTube, Shorts, YT Music o TikTok (sin marca de agua). También puedes usar Compartir → ClipVault sin salir de la app.",
+                text = "Copia un link de YouTube o TikTok y vuelve aquí (o pega manual de Instagram, X, Facebook, SoundCloud y Twitch). También puedes usar Compartir → ClipVault o el mosaico de Ajustes Rápidos.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center

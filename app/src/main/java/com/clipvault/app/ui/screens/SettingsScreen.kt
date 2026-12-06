@@ -41,6 +41,8 @@ import androidx.compose.ui.unit.dp
 import com.clipvault.app.BuildConfig
 import com.clipvault.app.domain.AppSettings
 import com.clipvault.app.domain.AudioQualityMode
+import com.clipvault.app.domain.FilenameTemplate
+import com.clipvault.app.domain.QuickShareMode
 import com.clipvault.app.domain.ThemeMode
 import com.clipvault.app.domain.UpdateChannelPref
 import com.clipvault.app.ui.EngineUpdateUiState
@@ -54,6 +56,10 @@ fun SettingsScreen(
     onCompatibleH264Change: (Boolean) -> Unit,
     onTiktokNoWatermarkChange: (Boolean) -> Unit,
     onAudioModeChange: (AudioQualityMode) -> Unit,
+    onSquareMp3CoverChange: (Boolean) -> Unit,
+    onFilenameTemplateChange: (FilenameTemplate) -> Unit,
+    onQuickShareModeChange: (QuickShareMode) -> Unit,
+    onAutoDetectExtraChange: (Boolean) -> Unit,
     onWifiOnlyChange: (Boolean) -> Unit,
     onMaxConcurrentChange: (Int) -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
@@ -132,6 +138,79 @@ fun SettingsScreen(
                         HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
                     }
                 }
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                SettingsSwitchRow(
+                    title = "Carátula cuadrada (1:1) en MP3",
+                    subtitle = "Recorta al centro las miniaturas 16:9 de YouTube o 9:16 de TikTok para que se vean cuadradas en reproductores de música.",
+                    checked = settings.squareMp3Cover,
+                    onCheckedChange = onSquareMp3CoverChange
+                )
+            }
+        }
+
+        // Captura rápida y plataformas
+        item {
+            SettingsSection(title = "Captura rápida y plataformas") {
+                Text(
+                    text = "Al compartir o usar el mosaico rápido",
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text(
+                    text = "Agrega el mosaico \"ClipVault\" editando tus Ajustes Rápidos (barra de notificaciones) para bajar el link copiado desde cualquier app.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+                Spacer(Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    QuickShareMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = settings.quickShareMode == mode,
+                            onClick = { onQuickShareModeChange(mode) },
+                            label = { Text(mode.label) }
+                        )
+                    }
+                }
+                Text(
+                    text = settings.quickShareMode.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
+                SettingsSwitchRow(
+                    title = "Auto-detectar otras plataformas",
+                    subtitle = "Al pegar manual o compartir siempre acepta Instagram, X, Facebook, SoundCloud y Twitch. Actívalo solo si también quieres auto-detección del portapapeles para esos sitios.",
+                    checked = settings.autoDetectExtraPlatforms,
+                    onCheckedChange = onAutoDetectExtraChange
+                )
+            }
+        }
+
+        // Plantilla de nombre
+        item {
+            SettingsSection(title = "Nombres de archivo") {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilenameTemplate.entries.forEach { tpl ->
+                        FilterChip(
+                            selected = settings.filenameTemplate == tpl,
+                            onClick = { onFilenameTemplateChange(tpl) },
+                            label = { Text(tpl.label) }
+                        )
+                    }
+                }
+                Text(
+                    text = "Ejemplo: ${settings.filenameTemplate.example}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
             }
         }
 
@@ -303,7 +382,7 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Uso personal · Solo enlaces públicos de YouTube y TikTok (sin DRM, cuentas privadas ni evasión de CAPTCHAs).",
+                    text = "Licencia GPL-3.0 · Solo enlaces públicos (sin DRM, cuentas privadas ni evasión de CAPTCHAs).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 2.dp)

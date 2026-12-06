@@ -22,6 +22,42 @@ object LinkParser {
         "tiktokv.com"
     )
 
+    private val instagramHosts = setOf(
+        "instagram.com",
+        "instagr.am"
+    )
+
+    private val twitterHosts = setOf(
+        "x.com",
+        "twitter.com",
+        "fxtwitter.com",
+        "vxtwitter.com",
+        "fixupx.com"
+    )
+
+    private val facebookHosts = setOf(
+        "facebook.com",
+        "fb.watch",
+        "fb.com",
+        "web.facebook.com"
+    )
+
+    private val soundcloudHosts = setOf(
+        "soundcloud.com",
+        "on.soundcloud.com"
+    )
+
+    private val soundcloudReservedRoots = setOf(
+        "discover", "stream", "search", "upload", "you", "messages",
+        "notifications", "settings", "terms-of-use", "pages", "charts",
+        "people", "popular", "pro", "go", "stations", "signin", "signup"
+    )
+
+    private val twitchHosts = setOf(
+        "twitch.tv",
+        "clips.twitch.tv"
+    )
+
     /**
      * Extracts the first HTTP(S) URL from arbitrary text (e.g., Share Sheet payload or clipboard).
      */
@@ -36,9 +72,11 @@ object LinkParser {
     }
 
     /**
-     * Parses and validates a YouTube or TikTok link. Returns null for unsupported domains or bare homepages.
+     * Parses and validates a supported public link.
+     * When [allowExtraPlatforms] is false, only YouTube and TikTok links are returned (ideal for clipboard auto-detect).
+     * When true, Instagram, X/Twitter, Facebook, SoundCloud and Twitch are also supported.
      */
-    fun parse(input: String?): ParsedLink? {
+    fun parse(input: String?, allowExtraPlatforms: Boolean = true): ParsedLink? {
         val rawUrl = extractFirstUrl(input) ?: return null
         val uri = try {
             URI(rawUrl)
@@ -55,17 +93,24 @@ object LinkParser {
         return when {
             host in youtubeHosts -> parseYouTube(rawUrl, host, uri)
             host in tiktokHosts -> parseTikTok(rawUrl, host, uri)
+            !allowExtraPlatforms -> null
+            host in instagramHosts -> parseInstagram(rawUrl, uri)
+            host in twitterHosts -> parseTwitter(rawUrl, uri)
+            host in facebookHosts -> parseFacebook(rawUrl, host, uri)
+            host in soundcloudHosts -> parseSoundCloud(rawUrl, host, uri)
+            host in twitchHosts -> parseTwitch(rawUrl, host, uri)
             else -> null
         }
     }
 
     private fun normalizeHost(host: String): String {
         var h = host.trim().lowercase()
-        while (h.startsWith("www.") || h.startsWith("m.") || h.startsWith("mobile.")) {
+        while (h.startsWith("www.") || h.startsWith("m.") || h.startsWith("mobile.") || h.startsWith("mbasic.")) {
             h = when {
                 h.startsWith("www.") -> h.removePrefix("www.")
                 h.startsWith("m.") -> h.removePrefix("m.")
                 h.startsWith("mobile.") -> h.removePrefix("mobile.")
+                h.startsWith("mbasic.") -> h.removePrefix("mbasic.")
                 else -> h
             }
         }
@@ -95,10 +140,11 @@ object LinkParser {
         s
     }
 
+    private fun pathSegments(uri: URI): List<String> =
+        (uri.path ?: "").split('/').filter { it.isNotBlank() }
+
     private fun parseYouTube(rawUrl: String, host: String, uri: URI): ParsedLink? {
-        val segments = (uri.path ?: "")
-            .split('/')
-            .filter { it.isNotBlank() }
+        val segments = pathSegments(uri)
         val params = parseQueryParams(uri.rawQuery)
 
         val rawListId = params["list"]?.takeIf { it.isNotBlank() }
@@ -184,10 +230,7 @@ object LinkParser {
     }
 
     private fun parseTikTok(rawUrl: String, host: String, uri: URI): ParsedLink? {
-        val segments = (uri.path ?: "")
-            .split('/')
-            .filter { it.isNotBlank() }
-
+        val segments = pathSegments(uri)
         if (segments.isEmpty()) return null
 
         val isShortLink = host == "vm.tiktok.com" ||
@@ -228,6 +271,209 @@ object LinkParser {
             singleVideoUrl = cleanUrl,
             playlistUrl = null,
             canonicalKey = canonicalKey
+        )
+    }
+
+    private fun parseInstagram(rawUrl: String, uri: URI): ParsedLink? {
+        val segments = pathSegments(uri)
+        if (segments.size < 2) return null
+
+        val typeIdx = segments.indexOfFirst {
+            val l = it.lowercase()
+            l == "reel" || l == "reels" || l == "p" || l == "tv" || l == "stories" || l == "share"
+        }
+        if (typeIdx < 0) return null
+        val type = segments[typeIdx].lowercase()
+        val id = if (type == "stories") {
+            segments.getOrNull(typeIdx + 2) ?: return null
+        } else {
+            segments.getOrNull(typeIdx + 1) ?: return null
+        }
+        if (id.isBlank()) return null
+
+        val cleanUrl = if (type == "share") {
+            "https://www.instagram.com/" + segments.drop(typeIdx).joinToString("/") + "/"
+        } else if (type == "stories") {
+            val user = segments[typeIdx + 1]
+            "https://www.instagram.com/stories/$user/$id/"
+        } else {
+            val canonicalType = if (type == "reels") "reel" else type
+            "https://www.instagram.com/$canonicalType/$id/"
+        }
+
+        return ParsedLink(
+            rawUrl = rawUrl,
+            platform = Platform.INSTAGRAM,
+            videoId = id,
+            playlistId = null,
+            isPurePlaylist = false,
+            isTikTokPhoto = false,
+            singleVideoUrl = cleanUrl,
+            playlistUrl = null,
+            canonicalKey = "ig:$id"
+        )
+    }
+
+    private fun parseTwitter(rawUrl: String, uri: URI): ParsedLink? {
+        val segments = pathSegments(uri)
+        val statusIdx = segments.indexOfFirst { it.equals("status", true) || it.equals("statuses", true) }
+        if (statusIdx < 1) return null
+        val tweetId = segments.getOrNull(statusIdx + 1)?.takeIf { it.all { ch -> ch.isDigit() } && it.length >= 6 }
+            ?: return null
+        val user = segments[statusIdx - 1]
+        val cleanUrl = "https://x.com/$user/status/$tweetId"
+
+        return ParsedLink(
+            rawUrl = rawUrl,
+            platform = Platform.TWITTER,
+            videoId = tweetId,
+            playlistId = null,
+            isPurePlaylist = false,
+            isTikTokPhoto = false,
+            singleVideoUrl = cleanUrl,
+            playlistUrl = null,
+            canonicalKey = "x:$tweetId"
+        )
+    }
+
+    private fun parseFacebook(rawUrl: String, host: String, uri: URI): ParsedLink? {
+        val segments = pathSegments(uri)
+        val params = parseQueryParams(uri.rawQuery)
+
+        if (host == "fb.watch") {
+            val code = segments.firstOrNull()?.takeIf { it.isNotBlank() } ?: return null
+            val clean = "https://fb.watch/$code/"
+            return ParsedLink(
+                rawUrl = rawUrl,
+                platform = Platform.FACEBOOK,
+                videoId = code,
+                playlistId = null,
+                isPurePlaylist = false,
+                isTikTokPhoto = false,
+                singleVideoUrl = clean,
+                playlistUrl = null,
+                canonicalKey = "fb:watch:${code.lowercase()}"
+            )
+        }
+
+        val first = segments.firstOrNull()?.lowercase() ?: return null
+        val videoParam = params["v"]?.takeIf { it.isNotBlank() }
+        val isWatch = first == "watch" && videoParam != null
+        val isReel = (first == "reel" || first == "reels") && segments.size >= 2
+        val isShareVideo = first == "share" && segments.size >= 3 &&
+            (segments[1].equals("v", true) || segments[1].equals("r", true))
+        val videosIdx = segments.indexOfFirst { it.equals("videos", true) }
+        val isUserVideo = videosIdx >= 0 && segments.getOrNull(videosIdx + 1)?.isNotBlank() == true
+
+        if (!isWatch && !isReel && !isShareVideo && !isUserVideo) return null
+
+        val id = when {
+            isWatch -> videoParam!!
+            isReel -> segments[1]
+            isShareVideo -> segments[2]
+            else -> segments.last()
+        }
+        val cleanUrl = when {
+            isWatch -> "https://www.facebook.com/watch/?v=$videoParam"
+            isReel -> "https://www.facebook.com/reel/$id/"
+            else -> "https://www.facebook.com/" + segments.joinToString("/")
+        }
+
+        return ParsedLink(
+            rawUrl = rawUrl,
+            platform = Platform.FACEBOOK,
+            videoId = id,
+            playlistId = null,
+            isPurePlaylist = false,
+            isTikTokPhoto = false,
+            singleVideoUrl = cleanUrl,
+            playlistUrl = null,
+            canonicalKey = "fb:${id.lowercase()}"
+        )
+    }
+
+    private fun parseSoundCloud(rawUrl: String, host: String, uri: URI): ParsedLink? {
+        val segments = pathSegments(uri)
+        if (segments.isEmpty()) return null
+
+        if (host == "on.soundcloud.com") {
+            val code = segments.first()
+            return ParsedLink(
+                rawUrl = rawUrl,
+                platform = Platform.SOUNDCLOUD,
+                videoId = code,
+                playlistId = null,
+                isPurePlaylist = false,
+                isTikTokPhoto = false,
+                isAudioOnly = true,
+                singleVideoUrl = "https://on.soundcloud.com/$code",
+                playlistUrl = null,
+                canonicalKey = "sc:short:${code.lowercase()}"
+            )
+        }
+
+        if (segments.size < 2) return null
+        val root = segments[0].lowercase()
+        if (root in soundcloudReservedRoots) return null
+        if (segments[1].equals("sets", true) && segments.size < 3) return null
+
+        val cleanPath = "/" + segments.joinToString("/")
+        return ParsedLink(
+            rawUrl = rawUrl,
+            platform = Platform.SOUNDCLOUD,
+            videoId = segments.last(),
+            playlistId = null,
+            isPurePlaylist = false,
+            isTikTokPhoto = false,
+            isAudioOnly = true,
+            singleVideoUrl = "https://soundcloud.com$cleanPath",
+            playlistUrl = null,
+            canonicalKey = "sc:${cleanPath.lowercase()}"
+        )
+    }
+
+    private fun parseTwitch(rawUrl: String, host: String, uri: URI): ParsedLink? {
+        val segments = pathSegments(uri)
+        if (segments.isEmpty()) return null
+
+        if (host == "clips.twitch.tv") {
+            val slug = segments.first()
+            return ParsedLink(
+                rawUrl = rawUrl,
+                platform = Platform.TWITCH,
+                videoId = slug,
+                playlistId = null,
+                isPurePlaylist = false,
+                isTikTokPhoto = false,
+                singleVideoUrl = "https://clips.twitch.tv/$slug",
+                playlistUrl = null,
+                canonicalKey = "tw:clip:$slug"
+            )
+        }
+
+        val isVod = segments.first().equals("videos", true) && segments.size >= 2 && segments[1].all { it.isDigit() }
+        val clipIdx = segments.indexOfFirst { it.equals("clip", true) }
+        val isClip = clipIdx >= 1 && segments.getOrNull(clipIdx + 1)?.isNotBlank() == true
+
+        if (!isVod && !isClip) return null
+
+        val id = if (isVod) segments[1] else segments[clipIdx + 1]
+        val cleanUrl = if (isVod) {
+            "https://www.twitch.tv/videos/$id"
+        } else {
+            "https://www.twitch.tv/${segments[clipIdx - 1]}/clip/$id"
+        }
+
+        return ParsedLink(
+            rawUrl = rawUrl,
+            platform = Platform.TWITCH,
+            videoId = id,
+            playlistId = null,
+            isPurePlaylist = false,
+            isTikTokPhoto = false,
+            singleVideoUrl = cleanUrl,
+            playlistUrl = null,
+            canonicalKey = if (isVod) "tw:vod:$id" else "tw:clip:$id"
         )
     }
 }

@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">ClipVault</string>
     <string name="share_activity_label">Descargar con ClipVault</string>
+    <string name="quick_tile_label">ClipVault</string>
     <string name="channel_progress_name">Descargas en curso</string>
     <string name="channel_progress_desc">Muestra el progreso, velocidad y botón de cancelar de las descargas activas.</string>
     <string name="channel_done_name">Descargas completadas</string>

@@ -1,6 +1,7 @@
 package com.clipvault.app
 
 import com.clipvault.app.domain.ErrorMapper
+import com.clipvault.app.domain.FilenameTemplate
 import com.clipvault.app.domain.FilenameUtils
 import com.clipvault.app.domain.Platform
 import com.clipvault.app.engine.YoutubeDlEngine
@@ -19,6 +20,30 @@ class FilenameUtilsAndEngineTest {
         val existing = setOf("cancion.mp3", "cancion (1).mp3")
         assertEquals("cancion (2).mp3", FilenameUtils.nextAvailableName("cancion", "mp3") { it in existing })
         assertEquals("nueva.mp4", FilenameUtils.nextAvailableName("nueva", ".MP4") { it in existing })
+    }
+
+    @Test
+    fun formatsFilenameTemplatesWithoutDuplicatingAuthor() {
+        assertEquals(
+            "Cancion",
+            FilenameUtils.formatExportBaseName(FilenameTemplate.TITLE, "Cancion", "Artista", Platform.YOUTUBE)
+        )
+        assertEquals(
+            "Artista - Cancion",
+            FilenameUtils.formatExportBaseName(FilenameTemplate.AUTHOR_TITLE, "Cancion", "Artista", Platform.YOUTUBE)
+        )
+        assertEquals(
+            "Artista - Cancion",
+            FilenameUtils.formatExportBaseName(FilenameTemplate.AUTHOR_TITLE, "Artista - Cancion", "Artista", Platform.YOUTUBE)
+        )
+        assertEquals(
+            "Cancion - Artista",
+            FilenameUtils.formatExportBaseName(FilenameTemplate.TITLE_AUTHOR, "Cancion", "Artista", Platform.SOUNDCLOUD)
+        )
+        assertEquals(
+            "[TikTok] Clip Viral",
+            FilenameUtils.formatExportBaseName(FilenameTemplate.PLATFORM_TITLE, "Clip Viral", "User", Platform.TIKTOK)
+        )
     }
 
     @Test

@@ -29,6 +29,11 @@ fun PlatformPill(
     val dotColor = when (platform) {
         Platform.YOUTUBE, Platform.YOUTUBE_SHORTS, Platform.YOUTUBE_MUSIC -> ClipVaultColors.YouTubeRed
         Platform.TIKTOK -> ClipVaultColors.TikTokTeal
+        Platform.INSTAGRAM -> ClipVaultColors.InstagramPink
+        Platform.TWITTER -> ClipVaultColors.TwitterSky
+        Platform.FACEBOOK -> ClipVaultColors.FacebookBlue
+        Platform.SOUNDCLOUD -> ClipVaultColors.SoundCloudOrange
+        Platform.TWITCH -> ClipVaultColors.TwitchPurple
     }
     Row(
         modifier = modifier

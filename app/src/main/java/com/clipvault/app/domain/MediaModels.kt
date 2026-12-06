@@ -1,10 +1,15 @@
 package com.clipvault.app.domain
 
-enum class Platform(val displayName: String) {
-    YOUTUBE("YouTube"),
-    YOUTUBE_SHORTS("YouTube Shorts"),
-    YOUTUBE_MUSIC("YouTube Music"),
-    TIKTOK("TikTok")
+enum class Platform(val displayName: String, val isCorePlatform: Boolean) {
+    YOUTUBE("YouTube", true),
+    YOUTUBE_SHORTS("YouTube Shorts", true),
+    YOUTUBE_MUSIC("YouTube Music", true),
+    TIKTOK("TikTok", true),
+    INSTAGRAM("Instagram", false),
+    TWITTER("X / Twitter", false),
+    FACEBOOK("Facebook", false),
+    SOUNDCLOUD("SoundCloud", false),
+    TWITCH("Twitch", false)
 }
 
 enum class DownloadFormat(val label: String) {
@@ -32,6 +37,25 @@ enum class AudioQualityMode(
         description = "Mantiene el audio exacto de la fuente sin pérdida extra",
         shortBadge = "Audio orig."
     )
+}
+
+enum class FilenameTemplate(
+    val label: String,
+    val example: String
+) {
+    TITLE("Título", "Mi canción.mp3"),
+    AUTHOR_TITLE("Autor - Título", "Artista - Mi canción.mp3"),
+    TITLE_AUTHOR("Título - Autor", "Mi canción - Artista.mp3"),
+    PLATFORM_TITLE("[Plataforma] Título", "[TikTok] Mi video.mp4")
+}
+
+enum class QuickShareMode(
+    val label: String,
+    val description: String
+) {
+    ASK("Preguntar cada vez", "Abre el panel flotante para elegir MP4, MP3 o calidad"),
+    AUTO_MP4("Directo en MP4", "1 toque al compartir o desde el mosaico rápido"),
+    AUTO_MP3("Directo en MP3", "1 toque al compartir o desde el mosaico rápido")
 }
 
 enum class ThemeMode(val label: String) {
@@ -65,6 +89,7 @@ data class ParsedLink(
     val playlistId: String?,
     val isPurePlaylist: Boolean,
     val isTikTokPhoto: Boolean,
+    val isAudioOnly: Boolean = false,
     val singleVideoUrl: String,
     val playlistUrl: String?,
     val canonicalKey: String
@@ -115,6 +140,10 @@ data class AppSettings(
     val compatibleH264: Boolean = false,
     val tiktokNoWatermark: Boolean = true,
     val audioQualityMode: AudioQualityMode = AudioQualityMode.MP3_320,
+    val squareMp3Cover: Boolean = true,
+    val filenameTemplate: FilenameTemplate = FilenameTemplate.TITLE,
+    val quickShareMode: QuickShareMode = QuickShareMode.ASK,
+    val autoDetectExtraPlatforms: Boolean = false,
     val wifiOnly: Boolean = false,
     val maxConcurrent: Int = 1,
     val themeMode: ThemeMode = ThemeMode.DARK,
