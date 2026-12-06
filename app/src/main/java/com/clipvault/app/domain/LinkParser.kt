@@ -58,6 +58,29 @@ object LinkParser {
         "clips.twitch.tv"
     )
 
+    private val redditHosts = setOf(
+        "reddit.com",
+        "old.reddit.com",
+        "new.reddit.com",
+        "np.reddit.com",
+        "redd.it",
+        "v.redd.it",
+        "i.redd.it"
+    )
+
+    private val pinterestHostRegex = Regex("""^([a-z]{2}\.)?pinterest\.[a-z]{2,3}(\.[a-z]{2})?$""")
+
+    private val vimeoHosts = setOf(
+        "vimeo.com",
+        "player.vimeo.com"
+    )
+
+    private val dailymotionHosts = setOf(
+        "dailymotion.com",
+        "dai.ly",
+        "geo.dailymotion.com"
+    )
+
     /**
      * Extracts the first HTTP(S) URL from arbitrary text (e.g., Share Sheet payload or clipboard).
      */
@@ -72,9 +95,8 @@ object LinkParser {
     }
 
     /**
-     * Parses and validates a supported public link.
-     * When [allowExtraPlatforms] is false, only YouTube and TikTok links are returned (ideal for clipboard auto-detect).
-     * When true, Instagram, X/Twitter, Facebook, SoundCloud and Twitch are also supported.
+     * Parses and validates a supported public link across 12 platforms.
+     * When [allowExtraPlatforms] is false, only YouTube and TikTok links are returned (default clipboard auto-detect).
      */
     fun parse(input: String?, allowExtraPlatforms: Boolean = true): ParsedLink? {
         val rawUrl = extractFirstUrl(input) ?: return null
@@ -99,6 +121,11 @@ object LinkParser {
             host in facebookHosts -> parseFacebook(rawUrl, host, uri)
             host in soundcloudHosts -> parseSoundCloud(rawUrl, host, uri)
             host in twitchHosts -> parseTwitch(rawUrl, host, uri)
+            host in redditHosts -> parseReddit(rawUrl, host, uri)
+            host == "pin.it" || pinterestHostRegex.matches(host) -> parsePinterest(rawUrl, host, uri)
+            host in vimeoHosts -> parseVimeo(rawUrl, host, uri)
+            host in dailymotionHosts -> parseDailymotion(rawUrl, host, uri)
+            host.endsWith(".bandcamp.com") -> parseBandcamp(rawUrl, host, uri)
             else -> null
         }
     }
@@ -148,7 +175,6 @@ object LinkParser {
         val params = parseQueryParams(uri.rawQuery)
 
         val rawListId = params["list"]?.takeIf { it.isNotBlank() }
-        // YouTube Radio / Mix playlists (RD...) are infinite auto-generated mixes.
         val isAutoMix = rawListId != null && (
             rawListId.startsWith("RD") ||
                 rawListId.startsWith("UL") ||
@@ -165,27 +191,17 @@ object LinkParser {
         } else {
             val first = segments.firstOrNull()?.lowercase()
             when (first) {
-                "watch" -> {
-                    videoId = params["v"]?.takeIf { isValidYouTubeVideoId(it) }
-                }
+                "watch" -> videoId = params["v"]?.takeIf { isValidYouTubeVideoId(it) }
                 "shorts" -> {
                     videoId = segments.getOrNull(1)?.takeIf { isValidYouTubeVideoId(it) }
                     isShort = videoId != null
                 }
-                "embed", "live", "v" -> {
-                    videoId = segments.getOrNull(1)?.takeIf { isValidYouTubeVideoId(it) }
-                }
-                "playlist" -> {
-                    if (downloadableListId != null) {
-                        isPurePlaylist = true
-                    }
-                }
+                "embed", "live", "v" -> videoId = segments.getOrNull(1)?.takeIf { isValidYouTubeVideoId(it) }
+                "playlist" -> if (downloadableListId != null) isPurePlaylist = true
             }
         }
 
-        if (videoId == null && !isPurePlaylist) {
-            return null
-        }
+        if (videoId == null && !isPurePlaylist) return null
 
         val platform = when {
             host == "music.youtube.com" -> Platform.YOUTUBE_MUSIC
@@ -243,9 +259,7 @@ object LinkParser {
         val hasVideoPath = videoIndex >= 0 && segments.getOrNull(videoIndex + 1)?.isNotBlank() == true
         val isShareRedirect = host == "tiktokv.com" && segments.size >= 2
 
-        if (!isShortLink && !hasVideoPath && !isPhoto && !isShareRedirect) {
-            return null
-        }
+        if (!isShortLink && !hasVideoPath && !isPhoto && !isShareRedirect) return null
 
         val videoId = when {
             hasVideoPath -> segments[videoIndex + 1]
@@ -268,6 +282,7 @@ object LinkParser {
             playlistId = null,
             isPurePlaylist = false,
             isTikTokPhoto = isPhoto,
+            supportsPhotoExtract = isPhoto || isShortLink,
             singleVideoUrl = cleanUrl,
             playlistUrl = null,
             canonicalKey = canonicalKey
@@ -284,21 +299,20 @@ object LinkParser {
         }
         if (typeIdx < 0) return null
         val type = segments[typeIdx].lowercase()
-        val id = if (type == "stories") {
-            segments.getOrNull(typeIdx + 2) ?: return null
-        } else {
-            segments.getOrNull(typeIdx + 1) ?: return null
+        val id = when (type) {
+            "stories" -> segments.getOrNull(typeIdx + 2) ?: return null
+            "share" -> segments.lastOrNull()?.takeIf { segments.size > typeIdx + 1 } ?: return null
+            else -> segments.getOrNull(typeIdx + 1) ?: return null
         }
         if (id.isBlank()) return null
 
-        val cleanUrl = if (type == "share") {
-            "https://www.instagram.com/" + segments.drop(typeIdx).joinToString("/") + "/"
-        } else if (type == "stories") {
-            val user = segments[typeIdx + 1]
-            "https://www.instagram.com/stories/$user/$id/"
-        } else {
-            val canonicalType = if (type == "reels") "reel" else type
-            "https://www.instagram.com/$canonicalType/$id/"
+        val cleanUrl = when (type) {
+            "share" -> "https://www.instagram.com/" + segments.drop(typeIdx).joinToString("/") + "/"
+            "stories" -> "https://www.instagram.com/stories/${segments[typeIdx + 1]}/$id/"
+            else -> {
+                val canonicalType = if (type == "reels") "reel" else type
+                "https://www.instagram.com/$canonicalType/$id/"
+            }
         }
 
         return ParsedLink(
@@ -308,6 +322,7 @@ object LinkParser {
             playlistId = null,
             isPurePlaylist = false,
             isTikTokPhoto = false,
+            supportsPhotoExtract = type == "p" || type == "share",
             singleVideoUrl = cleanUrl,
             playlistUrl = null,
             canonicalKey = "ig:$id"
@@ -330,6 +345,7 @@ object LinkParser {
             playlistId = null,
             isPurePlaylist = false,
             isTikTokPhoto = false,
+            supportsPhotoExtract = true,
             singleVideoUrl = cleanUrl,
             playlistUrl = null,
             canonicalKey = "x:$tweetId"
@@ -342,7 +358,6 @@ object LinkParser {
 
         if (host == "fb.watch") {
             val code = segments.firstOrNull()?.takeIf { it.isNotBlank() } ?: return null
-            val clean = "https://fb.watch/$code/"
             return ParsedLink(
                 rawUrl = rawUrl,
                 platform = Platform.FACEBOOK,
@@ -350,7 +365,7 @@ object LinkParser {
                 playlistId = null,
                 isPurePlaylist = false,
                 isTikTokPhoto = false,
-                singleVideoUrl = clean,
+                singleVideoUrl = "https://fb.watch/$code/",
                 playlistUrl = null,
                 canonicalKey = "fb:watch:${code.lowercase()}"
             )
@@ -474,6 +489,187 @@ object LinkParser {
             singleVideoUrl = cleanUrl,
             playlistUrl = null,
             canonicalKey = if (isVod) "tw:vod:$id" else "tw:clip:$id"
+        )
+    }
+
+    private fun parseReddit(rawUrl: String, host: String, uri: URI): ParsedLink? {
+        val segments = pathSegments(uri)
+        if (segments.isEmpty()) return null
+
+        if (host == "i.redd.it") {
+            val name = segments.first()
+            return ParsedLink(
+                rawUrl = rawUrl,
+                platform = Platform.REDDIT,
+                videoId = name.substringBefore('.'),
+                playlistId = null,
+                isPurePlaylist = false,
+                isTikTokPhoto = false,
+                isDirectImage = true,
+                supportsPhotoExtract = true,
+                singleVideoUrl = "https://i.redd.it/$name",
+                playlistUrl = null,
+                canonicalKey = "rd:img:${name.lowercase()}"
+            )
+        }
+
+        if (host == "v.redd.it" || host == "redd.it") {
+            val id = segments.first()
+            return ParsedLink(
+                rawUrl = rawUrl,
+                platform = Platform.REDDIT,
+                videoId = id,
+                playlistId = null,
+                isPurePlaylist = false,
+                isTikTokPhoto = false,
+                supportsPhotoExtract = host == "redd.it",
+                singleVideoUrl = "https://$host/$id",
+                playlistUrl = null,
+                canonicalKey = "rd:$id"
+            )
+        }
+
+        // Standard reddit.com/r/<sub>/comments/<id>/... or /r/<sub>/s/<shareId> or /gallery/<id>
+        val commentsIdx = segments.indexOfFirst { it.equals("comments", true) }
+        val shareIdx = segments.indexOfFirst { it.equals("s", true) }
+        val isGallery = segments.first().equals("gallery", true) && segments.size >= 2
+
+        val id = when {
+            commentsIdx >= 0 && segments.getOrNull(commentsIdx + 1) != null -> segments[commentsIdx + 1]
+            shareIdx >= 2 && segments.getOrNull(shareIdx + 1) != null -> segments[shareIdx + 1]
+            isGallery -> segments[1]
+            else -> return null
+        }
+
+        val cleanUrl = when {
+            commentsIdx >= 2 && segments[commentsIdx - 2].equals("r", true) ->
+                "https://www.reddit.com/r/${segments[commentsIdx - 1]}/comments/$id/"
+            isGallery -> "https://www.reddit.com/comments/$id/"
+            else -> "https://www.reddit.com/" + segments.joinToString("/")
+        }
+
+        return ParsedLink(
+            rawUrl = rawUrl,
+            platform = Platform.REDDIT,
+            videoId = id,
+            playlistId = null,
+            isPurePlaylist = false,
+            isTikTokPhoto = false,
+            isDirectImage = isGallery,
+            supportsPhotoExtract = true,
+            singleVideoUrl = cleanUrl,
+            playlistUrl = null,
+            canonicalKey = "rd:$id"
+        )
+    }
+
+    private fun parsePinterest(rawUrl: String, host: String, uri: URI): ParsedLink? {
+        val segments = pathSegments(uri)
+        if (segments.isEmpty()) return null
+
+        if (host == "pin.it") {
+            val code = segments.first()
+            return ParsedLink(
+                rawUrl = rawUrl,
+                platform = Platform.PINTEREST,
+                videoId = code,
+                playlistId = null,
+                isPurePlaylist = false,
+                isTikTokPhoto = false,
+                supportsPhotoExtract = true,
+                singleVideoUrl = "https://pin.it/$code",
+                playlistUrl = null,
+                canonicalKey = "pin:short:$code"
+            )
+        }
+
+        val pinIdx = segments.indexOfFirst { it.equals("pin", true) }
+        val id = if (pinIdx >= 0) segments.getOrNull(pinIdx + 1) else null
+        if (id.isNullOrBlank()) return null
+
+        return ParsedLink(
+            rawUrl = rawUrl,
+            platform = Platform.PINTEREST,
+            videoId = id,
+            playlistId = null,
+            isPurePlaylist = false,
+            isTikTokPhoto = false,
+            supportsPhotoExtract = true,
+            singleVideoUrl = "https://www.pinterest.com/pin/$id/",
+            playlistUrl = null,
+            canonicalKey = "pin:$id"
+        )
+    }
+
+    private fun parseVimeo(rawUrl: String, host: String, uri: URI): ParsedLink? {
+        val segments = pathSegments(uri)
+        if (segments.isEmpty()) return null
+
+        val numericId = when {
+            host == "player.vimeo.com" && segments.first().equals("video", true) ->
+                segments.getOrNull(1)?.takeIf { it.all { ch -> ch.isDigit() } && it.length >= 4 }
+            segments.first().all { it.isDigit() } && segments.first().length >= 4 ->
+                segments.first()
+            else -> segments.lastOrNull { it.all { ch -> ch.isDigit() } && it.length >= 6 }
+        } ?: return null
+
+        return ParsedLink(
+            rawUrl = rawUrl,
+            platform = Platform.VIMEO,
+            videoId = numericId,
+            playlistId = null,
+            isPurePlaylist = false,
+            isTikTokPhoto = false,
+            singleVideoUrl = "https://vimeo.com/$numericId",
+            playlistUrl = null,
+            canonicalKey = "vm:$numericId"
+        )
+    }
+
+    private fun parseDailymotion(rawUrl: String, host: String, uri: URI): ParsedLink? {
+        val segments = pathSegments(uri)
+        if (segments.isEmpty()) return null
+
+        val id = when {
+            host == "dai.ly" -> segments.firstOrNull()?.takeIf { it.length >= 5 && it.all { ch -> ch.isLetterOrDigit() } }
+            segments.first().equals("video", true) ->
+                segments.getOrNull(1)?.substringBefore('_')?.takeIf { it.length >= 5 }
+            else -> null
+        } ?: return null
+
+        return ParsedLink(
+            rawUrl = rawUrl,
+            platform = Platform.DAILYMOTION,
+            videoId = id,
+            playlistId = null,
+            isPurePlaylist = false,
+            isTikTokPhoto = false,
+            singleVideoUrl = "https://www.dailymotion.com/video/$id",
+            playlistUrl = null,
+            canonicalKey = "dm:${id.lowercase()}"
+        )
+    }
+
+    private fun parseBandcamp(rawUrl: String, host: String, uri: URI): ParsedLink? {
+        val artist = host.removeSuffix(".bandcamp.com").takeIf { it.isNotBlank() && it != "daily" }
+            ?: return null
+        val segments = pathSegments(uri)
+        if (segments.size < 2) return null
+        val kind = segments[0].lowercase()
+        if (kind != "track" && kind != "album") return null
+        val slug = segments[1].takeIf { it.isNotBlank() } ?: return null
+
+        return ParsedLink(
+            rawUrl = rawUrl,
+            platform = Platform.BANDCAMP,
+            videoId = slug,
+            playlistId = null,
+            isPurePlaylist = false,
+            isTikTokPhoto = false,
+            isAudioOnly = true,
+            singleVideoUrl = "https://$artist.bandcamp.com/$kind/$slug",
+            playlistUrl = null,
+            canonicalKey = "bc:$artist:$kind:$slug"
         )
     }
 }

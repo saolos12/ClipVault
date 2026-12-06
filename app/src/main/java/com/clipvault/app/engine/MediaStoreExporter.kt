@@ -35,6 +35,14 @@ object MediaStoreExporter {
         format: DownloadFormat,
         playlistSubfolder: String?
     ): ExportedMedia {
+        if (format == DownloadFormat.IMAGE) {
+            return exportImage(
+                context = context,
+                sourceFile = sourceFile,
+                desiredTitle = desiredTitle,
+                subfolder = playlistSubfolder
+            )
+        }
         val isVideo = format == DownloadFormat.MP4
         val extension = sourceFile.extension.ifEmpty { if (isVideo) "mp4" else "mp3" }.lowercase()
         val mimeType = FilenameUtils.mimeTypeForExtension(extension, isVideo)
@@ -48,13 +56,19 @@ object MediaStoreExporter {
         }
 
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val collection = if (isVideo) {
+                MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            } else {
+                MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            }
             exportWithMediaStoreQ(
                 resolver = context.contentResolver,
+                collection = collection,
                 sourceFile = sourceFile,
                 desiredTitle = desiredTitle,
                 extension = extension,
                 mimeType = mimeType,
-                isVideo = isVideo,
+                markAsMusic = !isVideo,
                 relativeFolder = relativeFolder
             )
         } else {
@@ -65,7 +79,49 @@ object MediaStoreExporter {
                 extension = extension,
                 mimeType = mimeType,
                 rootDirType = rootDirName,
-                safePlaylist = safePlaylist,
+                safeSubfolder = safePlaylist,
+                relativeFolder = relativeFolder
+            )
+        }
+    }
+
+    fun exportImage(
+        context: Context,
+        sourceFile: File,
+        desiredTitle: String,
+        subfolder: String? = null
+    ): ExportedMedia {
+        val extension = sourceFile.extension.ifEmpty { "jpg" }.lowercase()
+        val mimeType = FilenameUtils.mimeTypeForExtension(extension, isVideo = false)
+        val rootDirName = Environment.DIRECTORY_PICTURES
+        val safeSub = subfolder?.takeIf { it.isNotBlank() }
+            ?.let { FilenameUtils.sanitizeFolderName(it) }
+        val relativeFolder = if (safeSub != null) {
+            "$rootDirName/$APP_FOLDER/$safeSub"
+        } else {
+            "$rootDirName/$APP_FOLDER"
+        }
+
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            exportWithMediaStoreQ(
+                resolver = context.contentResolver,
+                collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                sourceFile = sourceFile,
+                desiredTitle = desiredTitle,
+                extension = extension,
+                mimeType = mimeType,
+                markAsMusic = false,
+                relativeFolder = relativeFolder
+            )
+        } else {
+            exportLegacy(
+                context = context,
+                sourceFile = sourceFile,
+                desiredTitle = desiredTitle,
+                extension = extension,
+                mimeType = mimeType,
+                rootDirType = rootDirName,
+                safeSubfolder = safeSub,
                 relativeFolder = relativeFolder
             )
         }
@@ -73,18 +129,14 @@ object MediaStoreExporter {
 
     private fun exportWithMediaStoreQ(
         resolver: ContentResolver,
+        collection: Uri,
         sourceFile: File,
         desiredTitle: String,
         extension: String,
         mimeType: String,
-        isVideo: Boolean,
+        markAsMusic: Boolean,
         relativeFolder: String
     ): ExportedMedia {
-        val collection = if (isVideo) {
-            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        } else {
-            MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        }
         val relPathWithSlash = "$relativeFolder/"
         val existingNames = queryExistingNames(resolver, collection, relPathWithSlash)
         val finalName = FilenameUtils.nextAvailableName(desiredTitle, extension) { candidate ->
@@ -96,7 +148,7 @@ object MediaStoreExporter {
             put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
             put(MediaStore.MediaColumns.RELATIVE_PATH, relPathWithSlash)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
-            if (!isVideo) {
+            if (markAsMusic) {
                 put(MediaStore.Audio.Media.IS_MUSIC, 1)
             }
         }
@@ -167,12 +219,12 @@ object MediaStoreExporter {
         extension: String,
         mimeType: String,
         rootDirType: String,
-        safePlaylist: String?,
+        safeSubfolder: String?,
         relativeFolder: String
     ): ExportedMedia {
         val root = Environment.getExternalStoragePublicDirectory(rootDirType)
-        val targetDir = if (safePlaylist != null) {
-            File(File(root, APP_FOLDER), safePlaylist)
+        val targetDir = if (safeSubfolder != null) {
+            File(File(root, APP_FOLDER), safeSubfolder)
         } else {
             File(root, APP_FOLDER)
         }

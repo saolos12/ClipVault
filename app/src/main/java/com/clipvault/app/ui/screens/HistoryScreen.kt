@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
@@ -177,7 +178,7 @@ fun HistoryScreen(
                     )
                     Text(
                         text = if (totalCount == 0) {
-                            "Los MP4 se guardarán en Movies/ClipVault y los MP3 en Music/ClipVault."
+                            "Videos en Movies/ClipVault, audios en Music/ClipVault y fotos/portadas en Pictures/ClipVault."
                         } else {
                             "Prueba con otra búsqueda o cambia el filtro de formato."
                         },
@@ -212,7 +213,7 @@ fun HistoryScreen(
             onDismissRequest = { showClearConfirm = false },
             title = { Text("¿Limpiar el historial?") },
             text = {
-                Text("Se borrarán solo los registros de esta lista. Tus archivos MP4 y MP3 seguirán intactos en Movies/ClipVault y Music/ClipVault.")
+                Text("Se borrarán solo los registros de esta lista. Tus archivos seguirán intactos en Movies/ClipVault, Music/ClipVault y Pictures/ClipVault.")
             },
             confirmButton = {
                 TextButton(
@@ -273,7 +274,11 @@ private fun HistoryItemCard(
                         )
                     } else {
                         Icon(
-                            imageVector = if (entity.formatEnum == DownloadFormat.MP4) Icons.Rounded.Videocam else Icons.Rounded.MusicNote,
+                            imageVector = when (entity.formatEnum) {
+                                DownloadFormat.MP4 -> Icons.Rounded.Videocam
+                                DownloadFormat.MP3 -> Icons.Rounded.MusicNote
+                                DownloadFormat.IMAGE -> Icons.Rounded.Image
+                            },
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(24.dp)

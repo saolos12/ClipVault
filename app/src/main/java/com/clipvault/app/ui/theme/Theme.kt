@@ -31,6 +31,11 @@ object ClipVaultColors {
     val FacebookBlue = Color(0xFF3B82F6)
     val SoundCloudOrange = Color(0xFFFF5500)
     val TwitchPurple = Color(0xFF9146FF)
+    val RedditOrange = Color(0xFFFF4500)
+    val PinterestRed = Color(0xFFE60023)
+    val VimeoBlue = Color(0xFF1AB7EA)
+    val DailymotionBlue = Color(0xFF0066DC)
+    val BandcampTeal = Color(0xFF1DA0C3)
 }
 
 private val DarkColors = darkColorScheme(

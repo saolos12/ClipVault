@@ -4,6 +4,8 @@ import com.clipvault.app.domain.ErrorMapper
 import com.clipvault.app.domain.FilenameTemplate
 import com.clipvault.app.domain.FilenameUtils
 import com.clipvault.app.domain.Platform
+import com.clipvault.app.engine.CookiesStore
+import com.clipvault.app.engine.PublicImageEngine
 import com.clipvault.app.engine.YoutubeDlEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -107,5 +109,37 @@ class FilenameUtilsAndEngineTest {
 
         val bot = ErrorMapper.map("ERROR: Sign in to confirm you're not a bot.")
         assertTrue(bot.message.contains("anti-bot", ignoreCase = true))
+
+        val igEmpty = ErrorMapper.map("[Instagram] DfZ7SwyxpNs: Instagram sent an empty media response. Use --cookies")
+        assertTrue(igEmpty.message.contains("cookies.txt", ignoreCase = true))
+        assertTrue(igEmpty.suggestEngineUpdate)
+
+        val noVid = ErrorMapper.map("ERROR: [Instagram] xyz: There is no video in this post")
+        assertTrue(noVid.message.contains("Fotos", ignoreCase = true))
+        assertFalse(noVid.suggestEngineUpdate)
+    }
+
+    @Test
+    fun validatesNetscapeCookiesAndParsesOpenGraphAndViews() {
+        val sampleCookies = """
+            # Netscape HTTP Cookie File
+            .instagram.com	TRUE	/	TRUE	1800000000	sessionid	dummy_value
+            #HttpOnly_.instagram.com	TRUE	/	TRUE	1800000000	csrftoken	abc123
+            invalid line
+        """.trimIndent()
+        assertEquals(2, CookiesStore.countValidEntries(sampleCookies))
+        assertEquals(0, CookiesStore.countValidEntries("just plain text without tabs"))
+
+        val html = """
+            <meta property="og:title" content="Foto de prueba" />
+            <meta property="og:image" content="https://cdn.example.com/photo.jpg?a=1&amp;b=2" />
+            <meta property="twitter:image" content="https://static.cdninstagram.com/rsrc/logo.png" />
+        """.trimIndent()
+        val og = PublicImageEngine.parseOpenGraphFromHtml(html)
+        assertEquals("Foto de prueba", og.title)
+        assertEquals(listOf("https://cdn.example.com/photo.jpg?a=1&b=2"), og.imageUrls)
+
+        assertEquals("12.4M vistas", FilenameUtils.formatViewCount(12_400_000L))
+        assertEquals("8.5K vistas", FilenameUtils.formatViewCount(8_500L))
     }
 }

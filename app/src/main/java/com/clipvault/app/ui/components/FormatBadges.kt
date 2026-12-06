@@ -34,6 +34,11 @@ fun PlatformPill(
         Platform.FACEBOOK -> ClipVaultColors.FacebookBlue
         Platform.SOUNDCLOUD -> ClipVaultColors.SoundCloudOrange
         Platform.TWITCH -> ClipVaultColors.TwitchPurple
+        Platform.REDDIT -> ClipVaultColors.RedditOrange
+        Platform.PINTEREST -> ClipVaultColors.PinterestRed
+        Platform.VIMEO -> ClipVaultColors.VimeoBlue
+        Platform.DAILYMOTION -> ClipVaultColors.DailymotionBlue
+        Platform.BANDCAMP -> ClipVaultColors.BandcampTeal
     }
     Row(
         modifier = modifier
@@ -62,15 +67,15 @@ fun FormatPill(
     format: DownloadFormat,
     modifier: Modifier = Modifier
 ) {
-    val bg = if (format == DownloadFormat.MP4) {
-        MaterialTheme.colorScheme.primaryContainer
-    } else {
-        MaterialTheme.colorScheme.secondaryContainer
+    val bg = when (format) {
+        DownloadFormat.MP4 -> MaterialTheme.colorScheme.primaryContainer
+        DownloadFormat.MP3 -> MaterialTheme.colorScheme.secondaryContainer
+        DownloadFormat.IMAGE -> MaterialTheme.colorScheme.tertiaryContainer
     }
-    val fg = if (format == DownloadFormat.MP4) {
-        MaterialTheme.colorScheme.onPrimaryContainer
-    } else {
-        MaterialTheme.colorScheme.onSecondaryContainer
+    val fg = when (format) {
+        DownloadFormat.MP4 -> MaterialTheme.colorScheme.onPrimaryContainer
+        DownloadFormat.MP3 -> MaterialTheme.colorScheme.onSecondaryContainer
+        DownloadFormat.IMAGE -> MaterialTheme.colorScheme.onTertiaryContainer
     }
     Text(
         text = format.label,

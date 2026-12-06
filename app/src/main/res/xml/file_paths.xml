@@ -6,6 +6,9 @@
     <external-path
         name="external_music"
         path="Music/ClipVault" />
+    <external-path
+        name="external_pictures"
+        path="Pictures/ClipVault" />
     <cache-path
         name="cache"
         path="." />

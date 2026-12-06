@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Tune
@@ -68,6 +69,8 @@ fun HybridLinkCard(
     onDismiss: () -> Unit,
     onDownloadMp4: () -> Unit,
     onDownloadMp3: () -> Unit,
+    onDownloadCoverHd: () -> Unit,
+    onDownloadPostPhotos: () -> Unit,
     onOpenQualitySheet: () -> Unit,
     onOpenPlaylist: () -> Unit,
     onToggleTiktokNoWatermark: (Boolean) -> Unit,
@@ -77,21 +80,23 @@ fun HybridLinkCard(
     val preview = linkState.preview
     val isTikTok = parsed.platform == Platform.TIKTOK
     val isPhotoSlideshow = parsed.isTikTokPhoto || (preview?.isTikTokPhotoOnly == true)
+    val isDirectImage = parsed.isDirectImage
     val isAudioOnly = parsed.isAudioOnly || isPhotoSlideshow
     val isLive = preview?.isLive == true
     val effectiveCompat = linkState.compatibleOverride ?: settings.compatibleH264
 
     val mp4Sublabel = when {
+        isDirectImage -> "Imagen"
         isAudioOnly -> "Solo audio"
         isLive -> "En vivo"
         linkState.selectedMaxHeight != null -> buildString {
             append("${linkState.selectedMaxHeight}p")
             if (effectiveCompat) append(" · H.264")
         }
-        effectiveCompat -> "Máx. H.264 (1080p)"
+        effectiveCompat -> "H.264 (1080p)"
         else -> {
             val topOpt = preview?.videoOptions?.firstOrNull()
-            if (topOpt != null) "Máx. ${topOpt.height}p" else "Máxima calidad"
+            if (topOpt != null) "Máx. ${topOpt.height}p" else "Mejor calidad"
         }
     }
 
@@ -140,8 +145,14 @@ fun HybridLinkCard(
                     if (isPhotoSlideshow) {
                         SubtlePill(
                             text = "Carrusel de fotos",
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    } else if (isDirectImage) {
+                        SubtlePill(
+                            text = "Imagen / Galería",
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                         )
                     } else if (parsed.isAudioOnly) {
                         SubtlePill(
@@ -331,9 +342,9 @@ fun HybridLinkCard(
             if (isPhotoSlideshow) {
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "Los carruseles /photo/ de TikTok no tienen video. Puedes descargar su audio en MP3.",
+                    text = "Carrusel de TikTok detectado: puedes guardar todas las fotos HD en Pictures/ClipVault o bajar su audio en MP3.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
+                    color = MaterialTheme.colorScheme.tertiary
                 )
             } else if (isLive) {
                 Spacer(Modifier.height(10.dp))
@@ -346,105 +357,176 @@ fun HybridLinkCard(
 
             Spacer(Modifier.height(14.dp))
 
-            // Primary instant action buttons (MP4 + MP3)
+            // Primary instant action buttons
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Button(
-                    onClick = onDownloadMp4,
-                    enabled = !isAudioOnly && !isLive,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(54.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Videocam,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Column(horizontalAlignment = Alignment.Start) {
-                        Text(
-                            text = if (parsed.isPurePlaylist) "Lista MP4" else "MP4",
-                            style = MaterialTheme.typography.labelLarge
+                if (isPhotoSlideshow || isDirectImage) {
+                    Button(
+                        onClick = onDownloadPostPhotos,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.tertiary,
+                            contentColor = MaterialTheme.colorScheme.onTertiary
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhotoLibrary,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
                         )
-                        Text(
-                            text = mp4Sublabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.84f)
+                        Spacer(Modifier.width(8.dp))
+                        Column(horizontalAlignment = Alignment.Start) {
+                            Text(
+                                text = "Fotos HD",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Text(
+                                text = "Pictures/ClipVault",
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onTertiary.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
+                } else {
+                    Button(
+                        onClick = onDownloadMp4,
+                        enabled = !isAudioOnly && !isLive,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Videocam,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
                         )
+                        Spacer(Modifier.width(8.dp))
+                        Column(horizontalAlignment = Alignment.Start) {
+                            Text(
+                                text = if (parsed.isPurePlaylist) "Lista MP4" else "MP4",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Text(
+                                text = mp4Sublabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.84f)
+                            )
+                        }
                     }
                 }
 
-                Button(
-                    onClick = onDownloadMp3,
-                    enabled = !isLive,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(54.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.secondary,
-                        contentColor = MaterialTheme.colorScheme.onSecondary
-                    ),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Column(horizontalAlignment = Alignment.Start) {
-                        Text(
-                            text = if (parsed.isPurePlaylist) "Lista MP3" else "MP3",
-                            style = MaterialTheme.typography.labelLarge
+                if (!isDirectImage) {
+                    Button(
+                        onClick = onDownloadMp3,
+                        enabled = !isLive,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(54.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.secondary,
+                            contentColor = MaterialTheme.colorScheme.onSecondary
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
                         )
-                        Text(
-                            text = settings.audioQualityMode.shortBadge,
-                            style = MaterialTheme.typography.labelSmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSecondary.copy(alpha = 0.85f)
-                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(horizontalAlignment = Alignment.Start) {
+                            Text(
+                                text = if (parsed.isPurePlaylist) "Lista MP3" else "MP3",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Text(
+                                text = settings.audioQualityMode.shortBadge,
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = MaterialTheme.colorScheme.onSecondary.copy(alpha = 0.85f)
+                            )
+                        }
                     }
                 }
             }
 
-            // Secondary option chips (quality picker, TikTok no-watermark quick toggle, playlist shortcut)
-            if (!isAudioOnly && !isLive) {
+            // Secondary option chips (quality picker, cover HD, post photos, TikTok no-watermark, playlist)
+            if (!isLive && !parsed.isPurePlaylist && !isDirectImage) {
                 Spacer(Modifier.height(10.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    if (!isAudioOnly) {
+                        OutlinedButton(
+                            onClick = onOpenQualitySheet,
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (linkState.selectedMaxHeight != null) Icons.Rounded.HighQuality else Icons.Rounded.Tune,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            val label = when {
+                                linkState.selectedMaxHeight != null -> "Calidad: ${linkState.selectedMaxHeight}p"
+                                preview != null && preview.videoOptions.isNotEmpty() ->
+                                    "Calidad (${preview.videoOptions.size})"
+                                else -> "Elegir calidad"
+                            }
+                            Text(text = label, style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
                     OutlinedButton(
-                        onClick = onOpenQualitySheet,
+                        onClick = onDownloadCoverHd,
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         modifier = Modifier.height(34.dp)
                     ) {
                         Icon(
-                            imageVector = if (linkState.selectedMaxHeight != null) Icons.Rounded.HighQuality else Icons.Rounded.Tune,
+                            imageVector = Icons.Rounded.Image,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )
-                        Spacer(Modifier.width(6.dp))
-                        val label = when {
-                            linkState.selectedMaxHeight != null -> "Calidad: ${linkState.selectedMaxHeight}p"
-                            preview != null && preview.videoOptions.isNotEmpty() ->
-                                "Elegir calidad (${preview.videoOptions.size})"
-                            else -> "Elegir calidad"
-                        }
-                        Text(text = label, style = MaterialTheme.typography.labelMedium)
+                        Spacer(Modifier.width(5.dp))
+                        Text("Portada HD", style = MaterialTheme.typography.labelMedium)
                     }
 
-                    if (isTikTok) {
+                    if (parsed.supportsPhotoExtract && !isPhotoSlideshow) {
+                        OutlinedButton(
+                            onClick = onDownloadPostPhotos,
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.height(34.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PhotoLibrary,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text("Fotos", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+
+                    if (isTikTok && !isPhotoSlideshow) {
                         FilterChip(
                             selected = settings.tiktokNoWatermark,
                             onClick = { onToggleTiktokNoWatermark(!settings.tiktokNoWatermark) },
@@ -470,7 +552,7 @@ fun HybridLinkCard(
                         )
                     }
 
-                    if (parsed.hasDownloadablePlaylist && !parsed.isPurePlaylist) {
+                    if (parsed.hasDownloadablePlaylist) {
                         OutlinedButton(
                             onClick = onOpenPlaylist,
                             shape = RoundedCornerShape(10.dp),

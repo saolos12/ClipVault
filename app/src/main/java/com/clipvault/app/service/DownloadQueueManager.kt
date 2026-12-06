@@ -10,11 +10,14 @@ import com.clipvault.app.domain.DownloadFormat
 import com.clipvault.app.domain.DownloadStatus
 import com.clipvault.app.domain.ErrorMapper
 import com.clipvault.app.domain.FilenameUtils
+import com.clipvault.app.domain.ImageRequestMode
 import com.clipvault.app.domain.MediaPreview
 import com.clipvault.app.domain.ParsedLink
 import com.clipvault.app.domain.Platform
 import com.clipvault.app.domain.PlaylistEntry
+import com.clipvault.app.engine.CookiesStore
 import com.clipvault.app.engine.MediaStoreExporter
+import com.clipvault.app.engine.PublicImageEngine
 import com.clipvault.app.engine.YoutubeDlEngine
 import com.yausername.youtubedl_android.YoutubeDL
 import android.util.Log
@@ -99,20 +102,21 @@ class DownloadQueueManager(
         format: DownloadFormat,
         preview: MediaPreview? = null,
         maxHeight: Int? = null,
-        compatibleH264Override: Boolean? = null
+        compatibleH264Override: Boolean? = null,
+        imageMode: ImageRequestMode = ImageRequestMode.COVER_HD
     ): Long {
         val settings = settingsRepo.current()
         val compat = compatibleH264Override ?: settings.compatibleH264
         val title = preview?.title?.takeIf { it.isNotBlank() }
             ?: defaultPlaceholderTitle(parsed)
-        val initialQuality = if (format == DownloadFormat.MP4) {
-            buildString {
-                append(maxHeight?.let { "${it}p" } ?: "Máxima")
+        val initialQuality = when (format) {
+            DownloadFormat.MP4 -> buildString {
+                append(maxHeight?.let { "${it}p" } ?: "Mejor calidad")
                 if (compat) append(" · H.264")
                 if (parsed.platform == Platform.TIKTOK && settings.tiktokNoWatermark) append(" · Sin marca")
             }
-        } else {
-            settings.audioQualityMode.shortBadge
+            DownloadFormat.MP3 -> settings.audioQualityMode.shortBadge
+            DownloadFormat.IMAGE -> if (imageMode == ImageRequestMode.POST_PHOTOS) "Fotos HD" else "Portada HD"
         }
 
         val entity = DownloadEntity(
@@ -124,7 +128,7 @@ class DownloadQueueManager(
             requestedMaxHeight = maxHeight,
             requestedCompatibleH264 = compat,
             requestedTiktokNoWatermark = settings.tiktokNoWatermark,
-            requestedAudioMode = settings.audioQualityMode.name,
+            requestedAudioMode = if (format == DownloadFormat.IMAGE) imageMode.name else settings.audioQualityMode.name,
             playlistSubfolder = null,
             isTikTokPhoto = parsed.isTikTokPhoto || (preview?.isTikTokPhotoOnly == true),
             title = title,
@@ -355,10 +359,98 @@ class DownloadQueueManager(
                 return
             }
 
-            if (initialEntity.platformEnum == Platform.SOUNDCLOUD && initialEntity.formatEnum == DownloadFormat.MP4) {
+            val cookiesPath = CookiesStore.activeFilePath(appContext, settings.useCookiesFile)
+
+            if (initialEntity.formatEnum == DownloadFormat.IMAGE) {
+                val imgResult = PublicImageEngine.downloadImages(
+                    context = appContext,
+                    url = initialEntity.url,
+                    platform = initialEntity.platformEnum,
+                    videoId = initialEntity.sourceId,
+                    mode = initialEntity.imageModeEnum,
+                    knownTitle = initialEntity.title,
+                    knownAuthor = initialEntity.author,
+                    knownThumbUrl = initialEntity.thumbnailUrl,
+                    cookiesPath = cookiesPath,
+                    workDir = workDir,
+                    onProgress = { update ->
+                        if (cancelledIds.contains(id)) return@downloadImages
+                        val statusEnum = if (update.isProcessing) DownloadStatus.PROCESSING else DownloadStatus.DOWNLOADING
+                        liveProgress[id] = (liveProgress[id] ?: initialEntity).copy(
+                            status = statusEnum.name,
+                            statusDetail = update.phaseLabel,
+                            progress = update.progress,
+                            speedText = update.speedText
+                        )
+                        scope.launch {
+                            if (!cancelledIds.contains(id)) {
+                                dao.updateProgress(
+                                    id = id,
+                                    status = statusEnum.name,
+                                    detail = update.phaseLabel,
+                                    progress = update.progress,
+                                    speedText = update.speedText,
+                                    etaSeconds = -1L
+                                )
+                                refreshSummary()
+                            }
+                        }
+                    }
+                )
+                if (cancelledIds.contains(id)) return
+
+                val baseName = FilenameUtils.formatExportBaseName(
+                    template = settings.filenameTemplate,
+                    title = imgResult.title,
+                    author = imgResult.author,
+                    platform = initialEntity.platformEnum
+                )
+                val carouselSubfolder = if (imgResult.files.size > 1) {
+                    FilenameUtils.sanitizeFolderName(imgResult.title, fallback = "Carrusel")
+                } else {
+                    null
+                }
+                val exportedList = imgResult.files.mapIndexed { idx, file ->
+                    val name = if (imgResult.files.size > 1) {
+                        String.format("%02d - %s", idx + 1, baseName)
+                    } else {
+                        baseName
+                    }
+                    MediaStoreExporter.exportImage(
+                        context = appContext,
+                        sourceFile = file,
+                        desiredTitle = name,
+                        subfolder = carouselSubfolder
+                    )
+                }
+                val first = exportedList.first()
+                val totalBytes = exportedList.sumOf { it.sizeBytes }
+                dao.markCompleted(
+                    id = id,
+                    title = imgResult.title,
+                    author = imgResult.author,
+                    durationSec = null,
+                    thumbnailUrl = imgResult.previewThumbnailUrl ?: initialEntity.thumbnailUrl,
+                    sourceId = initialEntity.sourceId,
+                    qualityLabel = imgResult.qualityLabel,
+                    fileName = first.displayName,
+                    mimeType = first.mimeType,
+                    contentUri = first.contentUri,
+                    legacyFilePath = first.legacyFilePath,
+                    relativeFolder = first.relativeFolder,
+                    fileSizeBytes = totalBytes,
+                    completedAtMs = System.currentTimeMillis()
+                )
+                dao.getById(id)?.let { _events.tryEmit(DownloadEvent.Completed(it)) }
+                return
+            }
+
+            if ((initialEntity.platformEnum == Platform.SOUNDCLOUD || initialEntity.platformEnum == Platform.BANDCAMP) &&
+                initialEntity.formatEnum == DownloadFormat.MP4
+            ) {
                 dao.markFailed(
                     id = id,
-                    errorMessage = "SoundCloud es solo audio. Descárgalo en formato MP3.",
+                    errorMessage = "${initialEntity.platformEnum.displayName} es solo audio. Descárgalo en formato MP3.",
                     suggestEngineUpdate = false
                 )
                 dao.getById(id)?.let { _events.tryEmit(DownloadEvent.Failed(it)) }
@@ -377,6 +469,7 @@ class DownloadQueueManager(
                 tiktokNoWatermark = initialEntity.requestedTiktokNoWatermark,
                 audioMode = initialEntity.audioModeEnum,
                 squareMp3Cover = settings.squareMp3Cover,
+                cookiesPath = cookiesPath,
                 fallbackTitle = initialEntity.title,
                 workDir = workDir,
                 processId = processId,
@@ -561,6 +654,11 @@ class DownloadQueueManager(
             Platform.FACEBOOK -> "Video de Facebook"
             Platform.SOUNDCLOUD -> "Audio de SoundCloud"
             Platform.TWITCH -> "Clip / Video de Twitch"
+            Platform.REDDIT -> "Publicación de Reddit"
+            Platform.PINTEREST -> "Pin de Pinterest"
+            Platform.VIMEO -> "Video de Vimeo"
+            Platform.DAILYMOTION -> "Video de Dailymotion"
+            Platform.BANDCAMP -> "Audio de Bandcamp"
         }
     }
 

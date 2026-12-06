@@ -2,9 +2,9 @@
 
 Aplicación Android nativa (Kotlin + Jetpack Compose + Material 3) 100 % on-device para descargar videos **MP4** y audios **MP3** en máxima calidad desde enlaces públicos, ejecutando `yt-dlp`, `ffmpeg` y `QuickJS` dentro del propio celular sin servidor externo.
 
-## Plataformas soportadas
+## Plataformas soportadas (12)
 - **Principales (auto-detección de portapapeles):** YouTube, YouTube Shorts, YouTube Music, playlists públicas de YouTube y TikTok (**sin marca de agua** por defecto).
-- **Adicionales (pegar manual, Compartir y mosaico rápido; auto-portapapeles opcional en Ajustes):** Instagram (Reels/posts/stories públicas), X / Twitter, Facebook, SoundCloud (solo audio) y Twitch (clips y VODs).
+- **Adicionales (pegar manual, Compartir y mosaico rápido; auto-portapapeles opcional en Ajustes):** Instagram, X / Twitter, Facebook, SoundCloud (solo audio), Twitch (clips y VODs), **Reddit** (videos, imágenes y galerías), **Pinterest** (videos y pines HD), **Vimeo**, **Dailymotion** y **Bandcamp** (solo audio).
 
 ## Características
 - **Captura rápida de links:**
@@ -19,8 +19,11 @@ Aplicación Android nativa (Kotlin + Jetpack Compose + Material 3) 100 % on-devi
 - **Plantillas de nombre:** `Título`, `Autor - Título` (sin duplicar autor si ya está en el título), `Título - Autor` y `[Plataforma] Título`.
 - **Playlists de YouTube:** detecta `list=` (ignora mixes infinitos `RD*`), pregunta *Solo este video* vs *Toda la playlist*, checklist con checkboxes y subcarpeta propia omitiendo videos privados o borrados.
 - **Cola en segundo plano:** `ForegroundService` (`dataSync`) con notificación de progreso, velocidad, ETA y cancelar. 1 descarga activa por defecto (configurable 1–3) y toggle **Solo Wi-Fi**.
-- **Almacenamiento vía MediaStore:** `Movies/ClipVault` (MP4) y `Music/ClipVault` (MP3), visibles en Galería y reproductor de música sin permiso `MANAGE_EXTERNAL_STORAGE`. Nombres saneados con deduplicación (`Titulo (1).mp4`) y `--no-mtime`.
-- **Historial (Room):** búsqueda, filtros `Todo / MP4 / MP3`, aviso de duplicados, abrir con app del sistema, compartir y borrar (solo registro o también archivo).
+- **Buscador integrado de YouTube (`ytsearch:`):** pestaña **Buscar** (y acceso rápido desde la barra de texto) con miniaturas, duración, vistas, búsquedas recientes y botones directos `MP4`, `MP3` y `Portada HD`.
+- **Portada HD y fotos de carrusel:** guarda miniaturas en máxima resolución (`maxresdefault` en YouTube) e imágenes públicas de posts/carruseles (TikTok `/photo/`, galerías de Reddit, Pinterest y OpenGraph público) en **`Pictures/ClipVault`** (subcarpeta propia para carruseles).
+- **Cookies locales opcionales (`cookies.txt`):** importa tu propio archivo Netscape en **Ajustes** (almacenado solo en `noBackupFilesDir`, sin respaldo en la nube) cuando Instagram solicite sesión (`empty media response`).
+- **Almacenamiento vía MediaStore:** `Movies/ClipVault` (MP4), `Music/ClipVault` (MP3) y `Pictures/ClipVault` (portadas/fotos), visibles en Galería y reproductor de música sin permiso `MANAGE_EXTERNAL_STORAGE`. Nombres saneados con deduplicación (`Titulo (1).mp4`) y `--no-mtime`.
+- **Historial (Room):** búsqueda, filtros `Todo / MP4 / MP3 / Fotos`, aviso de duplicados, abrir con app del sistema, compartir y borrar (solo registro o también archivo).
 - **Motor actualizable:** `io.github.junkfood02.youtubedl-android:0.18.1` (QuickJS + alineación 16 KB). Auto-check silencioso máx. 1 vez cada 24 h en Wi-Fi, canal `Stable` / `Nightly`, botón manual y **Actualizar motor y reintentar** en fallos.
 - **Auto-actualizador de la app (GitHub Releases):** revisa silenciosamente máx. 1 vez cada 24 h si existe un APK nuevo, descarga por HTTPS con barra de progreso, verifica **SHA-256** automático y abre el instalador nativo de Android (también disponible manualmente en Ajustes).
 
@@ -47,7 +50,7 @@ APK generado en `app/build/outputs/apk/release/app-release.apk` (`arm64-v8a`, `m
 - Descarga el APK firmado desde **Releases** en GitHub e instálalo en Android habilitando *Instalar apps desconocidas*.
 - O por USB con ADB:
   ```bash
-  adb install -r ClipVault-1.2.0-arm64.apk
+  adb install -r ClipVault-1.3.0-arm64.apk
   ```
 - Para activar el **mosaico rápido**, baja la barra de notificaciones, toca el lápiz de editar mosaicos y arrastra **ClipVault**.
 

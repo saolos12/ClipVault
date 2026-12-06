@@ -9,12 +9,23 @@ enum class Platform(val displayName: String, val isCorePlatform: Boolean) {
     TWITTER("X / Twitter", false),
     FACEBOOK("Facebook", false),
     SOUNDCLOUD("SoundCloud", false),
-    TWITCH("Twitch", false)
+    TWITCH("Twitch", false),
+    REDDIT("Reddit", false),
+    PINTEREST("Pinterest", false),
+    VIMEO("Vimeo", false),
+    DAILYMOTION("Dailymotion", false),
+    BANDCAMP("Bandcamp", false)
 }
 
 enum class DownloadFormat(val label: String) {
     MP4("MP4"),
-    MP3("MP3")
+    MP3("MP3"),
+    IMAGE("IMG")
+}
+
+enum class ImageRequestMode {
+    COVER_HD,
+    POST_PHOTOS
 }
 
 enum class AudioQualityMode(
@@ -90,6 +101,8 @@ data class ParsedLink(
     val isPurePlaylist: Boolean,
     val isTikTokPhoto: Boolean,
     val isAudioOnly: Boolean = false,
+    val isDirectImage: Boolean = false,
+    val supportsPhotoExtract: Boolean = false,
     val singleVideoUrl: String,
     val playlistUrl: String?,
     val canonicalKey: String
@@ -119,6 +132,16 @@ data class MediaPreview(
     val videoOptions: List<VideoFormatOption>
 )
 
+data class SearchResultItem(
+    val id: String,
+    val title: String,
+    val channel: String?,
+    val durationSec: Long?,
+    val viewCount: Long?,
+    val thumbnailUrl: String,
+    val url: String
+)
+
 data class PlaylistEntry(
     val id: String,
     val index: Int,
@@ -144,6 +167,8 @@ data class AppSettings(
     val filenameTemplate: FilenameTemplate = FilenameTemplate.TITLE,
     val quickShareMode: QuickShareMode = QuickShareMode.ASK,
     val autoDetectExtraPlatforms: Boolean = false,
+    val useCookiesFile: Boolean = false,
+    val recentSearches: List<String> = emptyList(),
     val wifiOnly: Boolean = false,
     val maxConcurrent: Int = 1,
     val themeMode: ThemeMode = ThemeMode.DARK,

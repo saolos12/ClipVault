@@ -14,6 +14,27 @@ object ErrorMapper {
         }
 
         return when {
+            lower.contains("instagram sent an empty media response") ||
+                lower.contains("empty media response") -> FriendlyError(
+                message = "Instagram no devolvió video sin sesión. Prueba: 1) si es un post de fotos, usa el botón Fotos; 2) actualiza yt-dlp (Nightly); o 3) importa tu archivo cookies.txt en Ajustes.",
+                rawDetail = conciseRaw(raw),
+                suggestEngineUpdate = true
+            )
+
+            lower.contains("there is no video in this post") ||
+                lower.contains("no video formats found") -> FriendlyError(
+                message = "Esta publicación no contiene video (puede ser solo imagen o carrusel). Prueba el botón Fotos HD o Portada HD.",
+                rawDetail = conciseRaw(raw),
+                suggestEngineUpdate = false
+            )
+
+            lower.contains("rate-limit reached") ||
+                lower.contains("please wait a few minutes before you try again") -> FriendlyError(
+                message = "Límite temporal de peticiones alcanzado. Espera unos minutos o cambia de red (Wi-Fi/datos).",
+                rawDetail = conciseRaw(raw),
+                suggestEngineUpdate = false
+            )
+
             lower.contains("confirm you're not a bot") ||
                 lower.contains("confirm you’re not a bot") ||
                 lower.contains("captcha") ||
@@ -34,8 +55,11 @@ object ErrorMapper {
 
             lower.contains("sign in to confirm your age") ||
                 lower.contains("age-restricted") ||
-                lower.contains("login required") -> FriendlyError(
-                message = "Este enlace requiere iniciar sesión o tiene restricción de edad. ClipVault solo descarga enlaces públicos.",
+                lower.contains("login required") ||
+                lower.contains("use --cookies") ||
+                lower.contains("cookies-from-browser") ||
+                lower.contains("authentication") && lower.contains("instagram") -> FriendlyError(
+                message = "Este enlace requiere iniciar sesión. Si es de Instagram y tienes tu archivo cookies.txt, puedes importarlo opcionalmente en Ajustes.",
                 rawDetail = conciseRaw(raw),
                 suggestEngineUpdate = false
             )

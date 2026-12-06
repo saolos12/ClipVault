@@ -3,6 +3,7 @@ package com.clipvault.app.ui
 import android.app.Application
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.clipvault.app.BuildConfig
@@ -13,15 +14,20 @@ import com.clipvault.app.domain.AudioQualityMode
 import com.clipvault.app.domain.DownloadFormat
 import com.clipvault.app.domain.ErrorMapper
 import com.clipvault.app.domain.FilenameTemplate
+import com.clipvault.app.domain.ImageRequestMode
 import com.clipvault.app.domain.LinkParser
 import com.clipvault.app.domain.MediaPreview
 import com.clipvault.app.domain.ParsedLink
+import com.clipvault.app.domain.Platform
 import com.clipvault.app.domain.PlaylistPreview
 import com.clipvault.app.domain.QuickShareMode
+import com.clipvault.app.domain.SearchResultItem
 import com.clipvault.app.domain.ThemeMode
 import com.clipvault.app.domain.UpdateChannelPref
 import com.clipvault.app.engine.AppReleaseInfo
 import com.clipvault.app.engine.AppUpdateManager
+import com.clipvault.app.engine.CookiesInfo
+import com.clipvault.app.engine.CookiesStore
 import com.clipvault.app.engine.MediaStoreExporter
 import com.clipvault.app.engine.YoutubeDlEngine
 import com.clipvault.app.service.DownloadEvent
@@ -45,8 +51,18 @@ import kotlinx.coroutines.withContext
 enum class HistoryFilter(val label: String) {
     ALL("Todo"),
     MP4("MP4"),
-    MP3("MP3")
+    MP3("MP3"),
+    IMAGE("Fotos")
 }
+
+data class SearchUiState(
+    val query: String = "",
+    val isLoading: Boolean = false,
+    val results: List<SearchResultItem> = emptyList(),
+    val limit: Int = 12,
+    val hasSearched: Boolean = false,
+    val errorMessage: String? = null
+)
 
 data class PendingDuplicate(
     val parsed: ParsedLink,
@@ -129,6 +145,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _appUpdateState = MutableStateFlow(AppUpdateUiState())
     val appUpdateState: StateFlow<AppUpdateUiState> = _appUpdateState.asStateFlow()
 
+    private val _searchState = MutableStateFlow(SearchUiState())
+    val searchState: StateFlow<SearchUiState> = _searchState.asStateFlow()
+
+    private val _cookiesInfo = MutableStateFlow(CookiesInfo(exists = false))
+    val cookiesInfo: StateFlow<CookiesInfo> = _cookiesInfo.asStateFlow()
+
     private val _historyQuery = MutableStateFlow("")
     val historyQuery: StateFlow<String> = _historyQuery.asStateFlow()
 
@@ -161,6 +183,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 HistoryFilter.ALL -> true
                 HistoryFilter.MP4 -> item.formatEnum == DownloadFormat.MP4
                 HistoryFilter.MP3 -> item.formatEnum == DownloadFormat.MP3
+                HistoryFilter.IMAGE -> item.formatEnum == DownloadFormat.IMAGE
             }
             val queryMatch = q.isEmpty() ||
                 item.title.lowercase().contains(q) ||
@@ -177,11 +200,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var playlistJob: Job? = null
     private var previewProcessId: String? = null
     private var playlistProcessId: String? = null
+    private var searchJob: Job? = null
+    private var searchProcessId: String? = null
     private var appUpdateDownloadJob: Job? = null
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
             AppUpdateManager.cleanupOldCachedApks(app)
+            _cookiesInfo.value = CookiesStore.info(app)
         }
         viewModelScope.launch {
             val ver = YoutubeDlEngine.getVersion(app)
@@ -334,6 +360,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             if (targetFormat != null &&
                 !parsed.isPurePlaylist &&
+                !parsed.isDirectImage &&
                 !(targetFormat == DownloadFormat.MP4 && (parsed.isTikTokPhoto || parsed.isAudioOnly))
             ) {
                 val existing = queueManager.findDuplicate(parsed.canonicalKey, targetFormat)
@@ -405,14 +432,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 fromClipboard = fromClipboard,
                 unsupportedInputError = false,
                 clipboardBanner = if (it.clipboardBanner?.canonicalKey == parsed.canonicalKey) null else it.clipboardBanner,
-                isLoadingPreview = !parsed.isPurePlaylist,
+                isLoadingPreview = !parsed.isPurePlaylist && !parsed.isDirectImage,
                 preview = null,
                 previewError = null,
                 selectedMaxHeight = null,
                 compatibleOverride = null
             )
         }
-        if (!parsed.isPurePlaylist) {
+        if (!parsed.isPurePlaylist && !parsed.isDirectImage) {
             fetchPreviewAsync(parsed)
         }
     }
@@ -421,8 +448,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val procId = "preview_${System.currentTimeMillis()}"
         previewProcessId = procId
         previewJob = viewModelScope.launch {
+            val useCookies = settingsRepo.current().useCookiesFile
+            val cookiesPath = CookiesStore.activeFilePath(app, useCookies)
             val result = runCatching {
-                YoutubeDlEngine.fetchVideoPreview(app, parsed.singleVideoUrl, processId = procId)
+                YoutubeDlEngine.fetchVideoPreview(
+                    context = app,
+                    url = parsed.singleVideoUrl,
+                    cookiesPath = cookiesPath,
+                    processId = procId
+                )
             }
             if (_linkState.value.parsed?.canonicalKey != parsed.canonicalKey) return@launch
             result.onSuccess { preview ->
@@ -523,6 +557,206 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             compatibleOverride = state.compatibleOverride,
             onEnqueued = onEnqueued
         )
+    }
+
+    fun onDownloadImageClicked(
+        mode: ImageRequestMode,
+        onEnqueued: (() -> Unit)? = null
+    ) {
+        val state = _linkState.value
+        val parsed = state.parsed ?: return
+        viewModelScope.launch {
+            queueManager.enqueueSingle(
+                parsed = parsed,
+                format = DownloadFormat.IMAGE,
+                preview = state.preview?.takeIf { state.parsed.canonicalKey == parsed.canonicalKey },
+                imageMode = mode
+            )
+            dismissedClipboardKeys.add(parsed.canonicalKey)
+            clearInput(markDismissed = true)
+            val msg = if (mode == ImageRequestMode.POST_PHOTOS) {
+                "Descargando fotos HD en Pictures/ClipVault…"
+            } else {
+                "Descargando portada HD en Pictures/ClipVault…"
+            }
+            _snackbarMessages.tryEmit(msg)
+            onEnqueued?.invoke()
+        }
+    }
+
+    // YouTube integrated search (ytsearch:)
+    fun onSearchQueryChanged(query: String) {
+        _searchState.update { it.copy(query = query, errorMessage = null) }
+    }
+
+    fun submitSearch(rawQuery: String = _searchState.value.query, limit: Int = 12) {
+        val q = rawQuery.trim()
+        if (q.isEmpty()) return
+        searchProcessId?.let { YoutubeDlEngine.cancelProcess(it) }
+        searchJob?.cancel()
+
+        val procId = "search_${System.currentTimeMillis()}"
+        searchProcessId = procId
+        val keepExisting = limit > 12 && _searchState.value.query.trim().equals(q, ignoreCase = true)
+        _searchState.update {
+            it.copy(
+                query = q,
+                isLoading = true,
+                limit = limit,
+                results = if (keepExisting) it.results else emptyList(),
+                errorMessage = null
+            )
+        }
+        viewModelScope.launch {
+            settingsRepo.addRecentSearch(q)
+        }
+        searchJob = viewModelScope.launch {
+            val res = runCatching {
+                YoutubeDlEngine.searchYouTube(app, query = q, limit = limit, processId = procId)
+            }
+            res.onSuccess { items ->
+                _searchState.update {
+                    it.copy(
+                        isLoading = false,
+                        results = items,
+                        hasSearched = true,
+                        errorMessage = null
+                    )
+                }
+            }.onFailure { err ->
+                if (err is CancellationException) return@onFailure
+                val friendly = ErrorMapper.map(err.message)
+                _searchState.update {
+                    it.copy(
+                        isLoading = false,
+                        hasSearched = true,
+                        errorMessage = friendly.message
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadMoreSearchResults() {
+        val state = _searchState.value
+        if (state.isLoading || state.query.isBlank()) return
+        val nextLimit = (state.limit + 12).coerceAtMost(24)
+        submitSearch(state.query, limit = nextLimit)
+    }
+
+    fun clearSearch() {
+        searchProcessId?.let { YoutubeDlEngine.cancelProcess(it) }
+        searchProcessId = null
+        searchJob?.cancel()
+        searchJob = null
+        _searchState.value = SearchUiState()
+    }
+
+    fun removeRecentSearch(term: String) {
+        viewModelScope.launch { settingsRepo.removeRecentSearch(term) }
+    }
+
+    fun clearRecentSearches() {
+        viewModelScope.launch { settingsRepo.clearRecentSearches() }
+    }
+
+    fun enqueueFromSearch(
+        item: SearchResultItem,
+        format: DownloadFormat,
+        imageMode: ImageRequestMode = ImageRequestMode.COVER_HD
+    ) {
+        val parsed = ParsedLink(
+            rawUrl = item.url,
+            platform = Platform.YOUTUBE,
+            videoId = item.id,
+            playlistId = null,
+            isPurePlaylist = false,
+            isTikTokPhoto = false,
+            singleVideoUrl = item.url,
+            playlistUrl = null,
+            canonicalKey = "yt:${item.id}"
+        )
+        val preview = MediaPreview(
+            url = item.url,
+            sourceId = item.id,
+            title = item.title,
+            author = item.channel,
+            durationSec = item.durationSec,
+            thumbnailUrl = item.thumbnailUrl,
+            isLive = false,
+            isTikTokPhotoOnly = false,
+            videoOptions = emptyList()
+        )
+        viewModelScope.launch {
+            if (format != DownloadFormat.IMAGE) {
+                val existing = queueManager.findDuplicate(parsed.canonicalKey, format)
+                val stillValid = existing != null && (
+                    existing.statusEnum.isActive ||
+                        withContext(Dispatchers.IO) {
+                            MediaStoreExporter.exists(app, existing.contentUri, existing.legacyFilePath)
+                        }
+                    )
+                if (existing != null && stillValid) {
+                    _linkState.update {
+                        it.copy(
+                            pendingDuplicate = PendingDuplicate(
+                                parsed = parsed,
+                                format = format,
+                                existing = existing,
+                                maxHeight = null,
+                                compatibleH264Override = null
+                            )
+                        )
+                    }
+                    return@launch
+                }
+            }
+            queueManager.enqueueSingle(
+                parsed = parsed,
+                format = format,
+                preview = preview,
+                imageMode = imageMode
+            )
+            val label = when (format) {
+                DownloadFormat.MP4 -> "MP4"
+                DownloadFormat.MP3 -> "MP3"
+                DownloadFormat.IMAGE -> "Portada HD"
+            }
+            _snackbarMessages.tryEmit("$label encolado: ${item.title}")
+        }
+    }
+
+    fun loadSearchItemInDownloader(item: SearchResultItem) {
+        onInputChanged(item.url, fromClipboard = false)
+    }
+
+    // Optional local cookies.txt (Instagram / yt-dlp --cookies)
+    fun setUseCookiesFile(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setUseCookiesFile(enabled) }
+    }
+
+    fun importCookiesFromUri(uri: Uri) {
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching { CookiesStore.importFromUri(app, uri) }
+            }
+            res.onSuccess { info ->
+                _cookiesInfo.value = info
+                settingsRepo.setUseCookiesFile(true)
+                _snackbarMessages.tryEmit("cookies.txt importado (${info.lineCount} entradas, solo en tu celular).")
+            }.onFailure { err ->
+                _snackbarMessages.tryEmit(err.message ?: "No se pudo importar cookies.txt.")
+            }
+        }
+    }
+
+    fun deleteCookiesFile() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { CookiesStore.delete(app) }
+            _cookiesInfo.value = CookiesInfo(exists = false)
+            settingsRepo.setUseCookiesFile(false)
+            _snackbarMessages.tryEmit("Archivo cookies.txt eliminado.")
+        }
     }
 
     fun openPlaylistExplicitly(format: DownloadFormat = DownloadFormat.MP4) {
@@ -1071,6 +1305,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         cancelPreviewFetch()
         cancelAppUpdateDownload()
+        searchProcessId?.let { YoutubeDlEngine.cancelProcess(it) }
+        searchJob?.cancel()
         playlistProcessId?.let { YoutubeDlEngine.cancelProcess(it) }
         playlistJob?.cancel()
         super.onCleared()

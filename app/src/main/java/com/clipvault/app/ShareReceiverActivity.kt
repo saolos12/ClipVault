@@ -41,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clipvault.app.domain.DownloadFormat
+import com.clipvault.app.domain.ImageRequestMode
 import com.clipvault.app.ui.MainViewModel
 import com.clipvault.app.ui.components.DuplicateWarningDialog
 import com.clipvault.app.ui.components.HybridLinkCard
@@ -150,6 +151,16 @@ class ShareReceiverActivity : ComponentActivity() {
                                             notifyAndClose("Descargando MP3 en segundo plano…")
                                         }
                                     },
+                                    onDownloadCoverHd = {
+                                        viewModel.onDownloadImageClicked(ImageRequestMode.COVER_HD) {
+                                            notifyAndClose("Guardando portada HD…")
+                                        }
+                                    },
+                                    onDownloadPostPhotos = {
+                                        viewModel.onDownloadImageClicked(ImageRequestMode.POST_PHOTOS) {
+                                            notifyAndClose("Guardando fotos HD…")
+                                        }
+                                    },
                                     onOpenQualitySheet = { viewModel.openQualitySheet() },
                                     onOpenPlaylist = { viewModel.openPlaylistExplicitly(DownloadFormat.MP4) },
                                     onToggleTiktokNoWatermark = { viewModel.setTiktokNoWatermark(it) }
@@ -254,7 +265,7 @@ class ShareReceiverActivity : ComponentActivity() {
                 dispatchExternalText(
                     rawText = sharedText,
                     fromClipboard = false,
-                    emptyMessage = "Enlace no compatible. Usa YouTube, TikTok, Instagram, X, Facebook, SoundCloud o Twitch."
+                    emptyMessage = "Enlace no compatible. Soporta 12 plataformas públicas (YT, TikTok, IG, X, FB, Reddit, Pinterest…)."
                 )
             }
             else -> finish()

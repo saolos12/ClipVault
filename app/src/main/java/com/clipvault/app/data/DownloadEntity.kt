@@ -6,6 +6,7 @@ import androidx.room.PrimaryKey
 import com.clipvault.app.domain.AudioQualityMode
 import com.clipvault.app.domain.DownloadFormat
 import com.clipvault.app.domain.DownloadStatus
+import com.clipvault.app.domain.ImageRequestMode
 import com.clipvault.app.domain.Platform
 
 @Entity(
@@ -62,4 +63,7 @@ data class DownloadEntity(
 
     val audioModeEnum: AudioQualityMode
         get() = runCatching { AudioQualityMode.valueOf(requestedAudioMode) }.getOrDefault(AudioQualityMode.MP3_320)
+
+    val imageModeEnum: ImageRequestMode
+        get() = runCatching { ImageRequestMode.valueOf(requestedAudioMode) }.getOrDefault(ImageRequestMode.COVER_HD)
 }

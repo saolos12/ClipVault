@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
@@ -47,6 +49,7 @@ import com.clipvault.app.domain.FilenameTemplate
 import com.clipvault.app.domain.QuickShareMode
 import com.clipvault.app.domain.ThemeMode
 import com.clipvault.app.domain.UpdateChannelPref
+import com.clipvault.app.engine.CookiesInfo
 import com.clipvault.app.ui.AppUpdateUiState
 import com.clipvault.app.ui.EngineUpdateUiState
 import com.clipvault.app.ui.components.SubtlePill
@@ -57,6 +60,7 @@ fun SettingsScreen(
     settings: AppSettings,
     engineState: EngineUpdateUiState,
     appUpdateState: AppUpdateUiState,
+    cookiesInfo: CookiesInfo,
     onCompatibleH264Change: (Boolean) -> Unit,
     onTiktokNoWatermarkChange: (Boolean) -> Unit,
     onAudioModeChange: (AudioQualityMode) -> Unit,
@@ -72,6 +76,9 @@ fun SettingsScreen(
     onUpdateEngineNow: () -> Unit,
     onAutoCheckAppUpdatesChange: (Boolean) -> Unit,
     onCheckAppUpdateNow: () -> Unit,
+    onUseCookiesChange: (Boolean) -> Unit,
+    onImportCookiesClick: () -> Unit,
+    onDeleteCookiesClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -189,10 +196,69 @@ fun SettingsScreen(
                 HorizontalDivider(modifier = Modifier.padding(vertical = 10.dp))
                 SettingsSwitchRow(
                     title = "Auto-detectar otras plataformas",
-                    subtitle = "Al pegar manual o compartir siempre acepta Instagram, X, Facebook, SoundCloud y Twitch. Actívalo solo si también quieres auto-detección del portapapeles para esos sitios.",
+                    subtitle = "Al pegar manual o compartir siempre acepta las 12 plataformas (IG, X, FB, SoundCloud, Twitch, Reddit, Pinterest, Vimeo, Dailymotion y Bandcamp). Actívalo solo si también quieres auto-detección del portapapeles para ellas.",
                     checked = settings.autoDetectExtraPlatforms,
                     onCheckedChange = onAutoDetectExtraChange
                 )
+            }
+        }
+
+        // Optional local cookies.txt (Instagram)
+        item {
+            SettingsSection(title = "Cookies locales (opcional · Instagram)") {
+                Text(
+                    text = "Instagram bloquea muchas descargas sin sesión (\"empty media response\"). Si quieres, puedes importar tu propio archivo cookies.txt en formato Netscape para pasarlo a yt-dlp (--cookies).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = if (cookiesInfo.exists) {
+                        "Archivo cargado: ${cookiesInfo.lineCount} entradas (guardado solo en memoria privada sin respaldo en nube)."
+                    } else {
+                        "Sin archivo cookies.txt cargado."
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (cookiesInfo.exists) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (cookiesInfo.exists) {
+                    Spacer(Modifier.height(8.dp))
+                    SettingsSwitchRow(
+                        title = "Usar cookies.txt en descargas",
+                        subtitle = "Desactívalo cuando quieras descargar de forma anónima.",
+                        checked = settings.useCookiesFile,
+                        onCheckedChange = onUseCookiesChange
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onImportCookiesClick,
+                        modifier = Modifier.weight(1f).height(44.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (cookiesInfo.exists) "Reemplazar" else "Importar cookies.txt")
+                    }
+                    if (cookiesInfo.exists) {
+                        OutlinedButton(
+                            onClick = onDeleteCookiesClick,
+                            modifier = Modifier.height(44.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Borrar cookies",
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -457,7 +523,12 @@ fun SettingsScreen(
                     modifier = Modifier.padding(top = 2.dp)
                 )
                 Text(
-                    text = "Las playlists completas crean una subcarpeta con su nombre. Los archivos aparecen automáticamente en tu Galería y reproductor de música.",
+                    text = "Portadas y fotos: Pictures/ClipVault",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+                Text(
+                    text = "Las playlists y carruseles de varias fotos crean una subcarpeta con su nombre. Todo aparece automáticamente en tu Galería y reproductor de música.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp)

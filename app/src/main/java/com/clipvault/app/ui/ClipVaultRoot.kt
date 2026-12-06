@@ -3,11 +3,14 @@ package com.clipvault.app.ui
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -31,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clipvault.app.domain.DownloadFormat
+import com.clipvault.app.domain.ImageRequestMode
 import com.clipvault.app.engine.AppUpdateManager
 import com.clipvault.app.ui.components.AppUpdateDialog
 import com.clipvault.app.ui.components.DeleteHistoryDialog
@@ -40,11 +44,13 @@ import com.clipvault.app.ui.components.PlaylistSelectionSheet
 import com.clipvault.app.ui.components.QualityPickerSheet
 import com.clipvault.app.ui.screens.DownloadScreen
 import com.clipvault.app.ui.screens.HistoryScreen
+import com.clipvault.app.ui.screens.SearchScreen
 import com.clipvault.app.ui.screens.SettingsScreen
 import com.clipvault.app.ui.theme.ClipVaultTheme
 
 private enum class MainTab(val label: String, val icon: ImageVector) {
     DOWNLOAD("Descargar", Icons.Rounded.Download),
+    SEARCH("Buscar", Icons.Rounded.Search),
     HISTORY("Historial", Icons.Rounded.History),
     SETTINGS("Ajustes", Icons.Rounded.Settings)
 }
@@ -61,7 +67,15 @@ fun ClipVaultRoot(viewModel: MainViewModel) {
     val deleteTarget by viewModel.deleteTarget.collectAsStateWithLifecycle()
     val engineState by viewModel.engineState.collectAsStateWithLifecycle()
     val appUpdateState by viewModel.appUpdateState.collectAsStateWithLifecycle()
+    val searchState by viewModel.searchState.collectAsStateWithLifecycle()
+    val cookiesInfo by viewModel.cookiesInfo.collectAsStateWithLifecycle()
     val context = LocalContext.current
+
+    val cookiesPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) viewModel.importCookiesFromUri(uri)
+    }
 
     var currentTab by rememberSaveable { mutableStateOf(MainTab.DOWNLOAD) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -126,6 +140,14 @@ fun ClipVaultRoot(viewModel: MainViewModel) {
                     onDismissClipboardBanner = { viewModel.dismissClipboardBanner() },
                     onDownloadMp4 = { viewModel.onDownloadClicked(DownloadFormat.MP4) },
                     onDownloadMp3 = { viewModel.onDownloadClicked(DownloadFormat.MP3) },
+                    onDownloadCoverHd = { viewModel.onDownloadImageClicked(ImageRequestMode.COVER_HD) },
+                    onDownloadPostPhotos = { viewModel.onDownloadImageClicked(ImageRequestMode.POST_PHOTOS) },
+                    onSearchInYouTube = { query ->
+                        viewModel.clearInput(markDismissed = false)
+                        viewModel.onSearchQueryChanged(query)
+                        viewModel.submitSearch(query)
+                        currentTab = MainTab.SEARCH
+                    },
                     onOpenQualitySheet = { viewModel.openQualitySheet() },
                     onOpenPlaylist = { viewModel.openPlaylistExplicitly(DownloadFormat.MP4) },
                     onToggleTiktokNoWatermark = { viewModel.setTiktokNoWatermark(it) },
@@ -135,6 +157,25 @@ fun ClipVaultRoot(viewModel: MainViewModel) {
                     onUpdateEngineAndRetry = { viewModel.updateEngineAndRetry(it) },
                     onDismissFailed = { viewModel.dismissFailed(it) },
                     onClearFailed = { viewModel.clearFailed() },
+                    modifier = Modifier.padding(innerPadding)
+                )
+
+                MainTab.SEARCH -> SearchScreen(
+                    state = searchState,
+                    recentSearches = settings.recentSearches,
+                    onQueryChange = { viewModel.onSearchQueryChanged(it) },
+                    onSubmitSearch = { viewModel.submitSearch(it) },
+                    onLoadMore = { viewModel.loadMoreSearchResults() },
+                    onClearSearch = { viewModel.clearSearch() },
+                    onRemoveRecent = { viewModel.removeRecentSearch(it) },
+                    onClearRecents = { viewModel.clearRecentSearches() },
+                    onDownloadMp4 = { viewModel.enqueueFromSearch(it, DownloadFormat.MP4) },
+                    onDownloadMp3 = { viewModel.enqueueFromSearch(it, DownloadFormat.MP3) },
+                    onDownloadCover = { viewModel.enqueueFromSearch(it, DownloadFormat.IMAGE, ImageRequestMode.COVER_HD) },
+                    onLoadInDownloader = { item ->
+                        viewModel.loadSearchItemInDownloader(item)
+                        currentTab = MainTab.DOWNLOAD
+                    },
                     modifier = Modifier.padding(innerPadding)
                 )
 
@@ -154,6 +195,7 @@ fun ClipVaultRoot(viewModel: MainViewModel) {
                     settings = settings,
                     engineState = engineState,
                     appUpdateState = appUpdateState,
+                    cookiesInfo = cookiesInfo,
                     onCompatibleH264Change = { viewModel.setCompatibleH264(it) },
                     onTiktokNoWatermarkChange = { viewModel.setTiktokNoWatermark(it) },
                     onAudioModeChange = { viewModel.setAudioQualityMode(it) },
@@ -175,6 +217,9 @@ fun ClipVaultRoot(viewModel: MainViewModel) {
                             viewModel.checkForAppUpdateNow()
                         }
                     },
+                    onUseCookiesChange = { viewModel.setUseCookiesFile(it) },
+                    onImportCookiesClick = { cookiesPicker.launch(arrayOf("text/plain", "*/*")) },
+                    onDeleteCookiesClick = { viewModel.deleteCookiesFile() },
                     modifier = Modifier.padding(innerPadding)
                 )
             }

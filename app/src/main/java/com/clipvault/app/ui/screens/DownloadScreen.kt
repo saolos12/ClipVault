@@ -26,9 +26,11 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material.icons.rounded.Videocam
@@ -89,6 +91,9 @@ fun DownloadScreen(
     onDismissClipboardBanner: () -> Unit,
     onDownloadMp4: () -> Unit,
     onDownloadMp3: () -> Unit,
+    onDownloadCoverHd: () -> Unit,
+    onDownloadPostPhotos: () -> Unit,
+    onSearchInYouTube: (String) -> Unit,
     onOpenQualitySheet: () -> Unit,
     onOpenPlaylist: () -> Unit,
     onToggleTiktokNoWatermark: (Boolean) -> Unit,
@@ -146,7 +151,7 @@ fun DownloadScreen(
                             style = MaterialTheme.typography.headlineSmall
                         )
                         Text(
-                            text = "YouTube · TikTok · +5 plataformas",
+                            text = "12 plataformas · YT, TikTok, IG y más",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -277,7 +282,7 @@ fun DownloadScreen(
                         shape = RoundedCornerShape(16.dp),
                         placeholder = {
                             Text(
-                                text = "Pega un link (YT, TikTok, IG, X, FB…)",
+                                text = "Pega un link o busca en YouTube…",
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -308,7 +313,15 @@ fun DownloadScreen(
                             keyboardType = KeyboardType.Uri,
                             imeAction = ImeAction.Done
                         ),
-                        keyboardActions = KeyboardActions(onDone = { keyboard?.hide() }),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                keyboard?.hide()
+                                val q = linkState.rawInput.trim()
+                                if (linkState.parsed == null && !linkState.unsupportedInputError && q.length >= 2) {
+                                    onSearchInYouTube(q)
+                                }
+                            }
+                        ),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
                             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
@@ -332,11 +345,30 @@ fun DownloadScreen(
 
                 if (linkState.unsupportedInputError) {
                     Text(
-                        text = "Solo enlaces públicos de YouTube, TikTok, Instagram, X, Facebook, SoundCloud o Twitch.",
+                        text = "Plataformas: YouTube, TikTok, Instagram, X, Facebook, SoundCloud, Twitch, Reddit, Pinterest, Vimeo, Dailymotion y Bandcamp.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
                         modifier = Modifier.padding(start = 6.dp)
                     )
+                } else if (linkState.parsed == null && linkState.rawInput.trim().length >= 2) {
+                    val query = linkState.rawInput.trim()
+                    FilledTonalButton(
+                        onClick = {
+                            keyboard?.hide()
+                            onSearchInYouTube(query)
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(42.dp)
+                    ) {
+                        Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Buscar \"$query\" en YouTube",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
                 }
             }
         }
@@ -350,6 +382,8 @@ fun DownloadScreen(
                     onDismiss = onClearInput,
                     onDownloadMp4 = onDownloadMp4,
                     onDownloadMp3 = onDownloadMp3,
+                    onDownloadCoverHd = onDownloadCoverHd,
+                    onDownloadPostPhotos = onDownloadPostPhotos,
                     onOpenQualitySheet = onOpenQualitySheet,
                     onOpenPlaylist = onOpenPlaylist,
                     onToggleTiktokNoWatermark = onToggleTiktokNoWatermark
@@ -467,7 +501,11 @@ private fun ActiveDownloadCard(
                         )
                     } else {
                         Icon(
-                            imageVector = if (entity.formatEnum == DownloadFormat.MP4) Icons.Rounded.Videocam else Icons.Rounded.MusicNote,
+                            imageVector = when (entity.formatEnum) {
+                                DownloadFormat.MP4 -> Icons.Rounded.Videocam
+                                DownloadFormat.MP3 -> Icons.Rounded.MusicNote
+                                DownloadFormat.IMAGE -> Icons.Rounded.Image
+                            },
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp)
@@ -714,7 +752,7 @@ private fun EmptyDownloadHintCard(onPasteClick: () -> Unit) {
                 textAlign = TextAlign.Center
             )
             Text(
-                text = "Copia un link de YouTube o TikTok y vuelve aquí (o pega manual de Instagram, X, Facebook, SoundCloud y Twitch). También puedes usar Compartir → ClipVault o el mosaico de Ajustes Rápidos.",
+                text = "Copia un link de YouTube o TikTok y vuelve aquí, pega links de 12 plataformas, o escribe un nombre para buscar directo en YouTube. También puedes usar Compartir → ClipVault o el mosaico rápido.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center

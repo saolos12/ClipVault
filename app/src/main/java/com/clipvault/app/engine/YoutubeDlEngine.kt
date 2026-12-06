@@ -7,6 +7,7 @@ import com.clipvault.app.domain.MediaPreview
 import com.clipvault.app.domain.Platform
 import com.clipvault.app.domain.PlaylistEntry
 import com.clipvault.app.domain.PlaylistPreview
+import com.clipvault.app.domain.SearchResultItem
 import com.clipvault.app.domain.UpdateChannelPref
 import com.clipvault.app.domain.VideoFormatOption
 import com.yausername.ffmpeg.FFmpeg
@@ -107,6 +108,7 @@ object YoutubeDlEngine {
     suspend fun fetchVideoPreview(
         context: Context,
         url: String,
+        cookiesPath: String? = null,
         processId: String? = null
     ): MediaPreview = withContext(Dispatchers.IO) {
         ensureInitialized(context)
@@ -118,6 +120,9 @@ object YoutubeDlEngine {
             addOption("--no-colors")
             addOption("--socket-timeout", "15")
             addOption("--retries", "2")
+            if (!cookiesPath.isNullOrBlank()) {
+                addOption("--cookies", cookiesPath)
+            }
         }
         val response = YoutubeDL.getInstance().execute(request, processId, null)
         val json = parseJsonObjectFromStdout(response.out)
@@ -219,6 +224,63 @@ object YoutubeDlEngine {
         )
     }
 
+    suspend fun searchYouTube(
+        context: Context,
+        query: String,
+        limit: Int = 12,
+        processId: String? = null
+    ): List<SearchResultItem> = withContext(Dispatchers.IO) {
+        val cleanQuery = query.trim()
+        if (cleanQuery.isEmpty()) return@withContext emptyList()
+        ensureInitialized(context)
+        val boundedLimit = limit.coerceIn(1, 30)
+        val request = YoutubeDLRequest("ytsearch$boundedLimit:$cleanQuery").apply {
+            addOption("--flat-playlist")
+            addOption("--dump-single-json")
+            addOption("--no-warnings")
+            addOption("--ignore-errors")
+            addOption("--no-colors")
+            addOption("--socket-timeout", "15")
+        }
+        val response = YoutubeDL.getInstance().execute(request, processId, null)
+        val json = parseJsonObjectFromStdout(response.out)
+        val rawEntries = json.optJSONArray("entries") ?: return@withContext emptyList()
+
+        val results = mutableListOf<SearchResultItem>()
+        val seenIds = HashSet<String>()
+        for (i in 0 until rawEntries.length()) {
+            val item = rawEntries.optJSONObject(i) ?: continue
+            val id = item.optString("id").trim()
+            if (id.isEmpty() || !seenIds.add(id)) continue
+            val title = item.optString("title").trim()
+            if (title.isEmpty()) continue
+            val liveStatus = item.optString("live_status").lowercase()
+            if (liveStatus == "is_live" || liveStatus == "is_upcoming") continue
+
+            val channel = firstNonBlank(
+                item.optString("channel"),
+                item.optString("uploader"),
+                item.optString("creator")
+            )
+            val duration = item.optDouble("duration", -1.0).takeIf { it > 0 }?.roundToInt()?.toLong()
+            val views = item.optLong("view_count", -1L).takeIf { it > 0L }
+            val thumb = extractBestThumbnail(item)
+                ?: "https://i.ytimg.com/vi/$id/mqdefault.jpg"
+            val url = "https://www.youtube.com/watch?v=$id"
+
+            results += SearchResultItem(
+                id = id,
+                title = title,
+                channel = channel,
+                durationSec = duration,
+                viewCount = views,
+                thumbnailUrl = thumb,
+                url = url
+            )
+        }
+        results
+    }
+
     suspend fun downloadMedia(
         context: Context,
         url: String,
@@ -229,6 +291,7 @@ object YoutubeDlEngine {
         tiktokNoWatermark: Boolean,
         audioMode: AudioQualityMode,
         squareMp3Cover: Boolean = true,
+        cookiesPath: String? = null,
         fallbackTitle: String,
         workDir: File,
         processId: String,
@@ -254,6 +317,7 @@ object YoutubeDlEngine {
                 audioMode = audioMode,
                 embedThumbnail = wantsThumbnail,
                 squareMp3Cover = wantsSquareCrop,
+                cookiesPath = cookiesPath,
                 workDir = workDir
             )
             executeWithProgress(request, processId, format, onProgress)
@@ -296,6 +360,7 @@ object YoutubeDlEngine {
                         audioMode = audioMode,
                         embedThumbnail = true,
                         squareMp3Cover = false,
+                        cookiesPath = cookiesPath,
                         workDir = workDir
                     )
                     executeWithProgress(uncroppedRequest, processId, format, onProgress)
@@ -326,6 +391,7 @@ object YoutubeDlEngine {
                         audioMode = audioMode,
                         embedThumbnail = false,
                         squareMp3Cover = false,
+                        cookiesPath = cookiesPath,
                         workDir = workDir
                     )
                     executeWithProgress(plainRequest, processId, format, onProgress)
@@ -352,6 +418,7 @@ object YoutubeDlEngine {
                     audioMode = audioMode,
                     embedThumbnail = false,
                     squareMp3Cover = false,
+                    cookiesPath = cookiesPath,
                     workDir = workDir
                 )
                 executeWithProgress(retryRequest, processId, format, onProgress)
@@ -464,6 +531,7 @@ object YoutubeDlEngine {
         audioMode: AudioQualityMode,
         embedThumbnail: Boolean,
         squareMp3Cover: Boolean,
+        cookiesPath: String?,
         workDir: File
     ): YoutubeDLRequest {
         val outputTemplate = File(workDir, "media.%(ext)s").absolutePath
@@ -477,6 +545,9 @@ object YoutubeDlEngine {
             addOption("--socket-timeout", "20")
             addOption("--retries", "3")
             addOption("--fragment-retries", "3")
+            if (!cookiesPath.isNullOrBlank()) {
+                addOption("--cookies", cookiesPath)
+            }
 
             if (format == DownloadFormat.MP4) {
                 val selector = buildVideoFormatSelector(

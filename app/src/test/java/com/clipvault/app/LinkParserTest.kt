@@ -107,6 +107,34 @@ class LinkParserTest {
         assertNotNull(tw)
         assertEquals(Platform.TWITCH, tw!!.platform)
         assertEquals("tw:clip:CoolClipSlug123", tw.canonicalKey)
+
+        val rd = LinkParser.parse("https://www.reddit.com/r/androiddev/comments/1abc2de/cool_post/", allowExtraPlatforms = true)
+        assertNotNull(rd)
+        assertEquals(Platform.REDDIT, rd!!.platform)
+        assertTrue(rd.supportsPhotoExtract)
+
+        val rdImg = LinkParser.parse("https://i.redd.it/abc123def.jpg", allowExtraPlatforms = true)
+        assertNotNull(rdImg)
+        assertTrue(rdImg!!.isDirectImage)
+
+        val pin = LinkParser.parse("https://es.pinterest.com/pin/1234567890123456/", allowExtraPlatforms = true)
+        assertNotNull(pin)
+        assertEquals(Platform.PINTEREST, pin!!.platform)
+        assertTrue(pin.supportsPhotoExtract)
+
+        val vm = LinkParser.parse("https://vimeo.com/987654321", allowExtraPlatforms = true)
+        assertNotNull(vm)
+        assertEquals(Platform.VIMEO, vm!!.platform)
+        assertEquals("vm:987654321", vm.canonicalKey)
+
+        val dm = LinkParser.parse("https://dai.ly/x8abcde", allowExtraPlatforms = true)
+        assertNotNull(dm)
+        assertEquals(Platform.DAILYMOTION, dm!!.platform)
+
+        val bc = LinkParser.parse("https://artistname.bandcamp.com/track/great-song", allowExtraPlatforms = true)
+        assertNotNull(bc)
+        assertEquals(Platform.BANDCAMP, bc!!.platform)
+        assertTrue(bc.isAudioOnly)
     }
 
     @Test

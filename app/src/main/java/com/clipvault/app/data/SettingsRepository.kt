@@ -31,6 +31,8 @@ class SettingsRepository(private val context: Context) {
         val FILENAME_TEMPLATE = stringPreferencesKey("filename_template")
         val QUICK_SHARE_MODE = stringPreferencesKey("quick_share_mode")
         val AUTO_DETECT_EXTRA = booleanPreferencesKey("auto_detect_extra_platforms")
+        val USE_COOKIES_FILE = booleanPreferencesKey("use_cookies_file")
+        val RECENT_SEARCHES = stringPreferencesKey("recent_searches")
         val WIFI_ONLY = booleanPreferencesKey("wifi_only")
         val MAX_CONCURRENT = intPreferencesKey("max_concurrent")
         val THEME_MODE = stringPreferencesKey("theme_mode")
@@ -58,6 +60,13 @@ class SettingsRepository(private val context: Context) {
                 ?.let { runCatching { QuickShareMode.valueOf(it) }.getOrNull() }
                 ?: QuickShareMode.ASK,
             autoDetectExtraPlatforms = prefs[Keys.AUTO_DETECT_EXTRA] ?: false,
+            useCookiesFile = prefs[Keys.USE_COOKIES_FILE] ?: false,
+            recentSearches = prefs[Keys.RECENT_SEARCHES]
+                ?.split('\n')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?.take(8)
+                .orEmpty(),
             wifiOnly = prefs[Keys.WIFI_ONLY] ?: false,
             maxConcurrent = (prefs[Keys.MAX_CONCURRENT] ?: 1).coerceIn(1, 3),
             themeMode = prefs[Keys.THEME_MODE]
@@ -103,6 +112,39 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setAutoDetectExtraPlatforms(enabled: Boolean) {
         context.settingsDataStore.edit { it[Keys.AUTO_DETECT_EXTRA] = enabled }
+    }
+
+    suspend fun setUseCookiesFile(enabled: Boolean) {
+        context.settingsDataStore.edit { it[Keys.USE_COOKIES_FILE] = enabled }
+    }
+
+    suspend fun addRecentSearch(query: String) {
+        val clean = query.trim().replace('\n', ' ')
+        if (clean.isEmpty()) return
+        context.settingsDataStore.edit { prefs ->
+            val current = prefs[Keys.RECENT_SEARCHES]
+                ?.split('\n')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() && !it.equals(clean, ignoreCase = true) }
+                .orEmpty()
+            val updated = (listOf(clean) + current).take(8)
+            prefs[Keys.RECENT_SEARCHES] = updated.joinToString("\n")
+        }
+    }
+
+    suspend fun removeRecentSearch(query: String) {
+        context.settingsDataStore.edit { prefs ->
+            val updated = prefs[Keys.RECENT_SEARCHES]
+                ?.split('\n')
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() && !it.equals(query.trim(), ignoreCase = true) }
+                .orEmpty()
+            prefs[Keys.RECENT_SEARCHES] = updated.joinToString("\n")
+        }
+    }
+
+    suspend fun clearRecentSearches() {
+        context.settingsDataStore.edit { it.remove(Keys.RECENT_SEARCHES) }
     }
 
     suspend fun setWifiOnly(enabled: Boolean) {

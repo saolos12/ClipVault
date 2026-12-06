@@ -85,7 +85,21 @@ object FilenameUtils {
             "aac" -> "audio/aac"
             "wav" -> "audio/wav"
             "flac" -> "audio/flac"
+            "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
+            "webp" -> "image/webp"
+            "gif" -> "image/gif"
             else -> if (isVideo) "video/mp4" else "audio/mpeg"
+        }
+    }
+
+    fun formatViewCount(views: Long?): String {
+        if (views == null || views <= 0L) return ""
+        return when {
+            views >= 1_000_000_000L -> String.format(Locale.US, "%.1fB vistas", views / 1_000_000_000.0)
+            views >= 1_000_000L -> String.format(Locale.US, "%.1fM vistas", views / 1_000_000.0)
+            views >= 1_000L -> String.format(Locale.US, "%.1fK vistas", views / 1_000.0)
+            else -> "$views vistas"
         }
     }
 
